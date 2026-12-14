@@ -1,0 +1,108 @@
+# lgaudit — spécification de la version 0.1
+
+Spécification issue de la séance de cadrage du 2026-12-14. Le vocabulaire est celui de `GLOSSARY.md` ; les décisions de fond sont dans `docs/adr/`. À lire en entier avant d'écrire du code.
+
+## 1. Le problème
+
+Une équipe qui a des agents LangGraph en production dispose d'outils officiels pour **créer** un projet (skills LangChain, documentation MCP) et pour **observer** après coup (LangSmith, Langfuse). Elle n'a rien de mûr pour **auditer** le code et **bloquer en CI** les changements qui cassent la production. Les douleurs les plus citées (veille du 2026-12-14, document de travail non publié, sources dedans) :
+
+1. Un nœud renommé ou une clé d'état supprimée casse les fils en cours ; la documentation officielle admet qu'il n'y a ni épinglage de version ni index des fils en cours.
+2. Après `interrupt()`, la reprise rejoue le nœud depuis le début : un effet de bord placé avant l'interruption se répète (cas reproduit de double paiement, issue langgraph #9185 ; long tool calls rejoués, #7417).
+3. Les points de reprise et les traces contiennent des données personnelles sans politique de purge ni masquage.
+4. La qualité est la barrière n° 1 (enquête LangChain) mais seule une minorité d'équipes a des évals branchées.
+5. Cadence de versions élevée et avis de sécurité sur les paquets LangChain/LangGraph en 2026.
+
+Les linters LangGraph existants sont de jeunes projets d'un seul auteur ; l'outil le plus proche côté traces (LangSmith Engine) est propriétaire et travaille après coup. Il y a donc une place pour une porte déterministe, open source, indépendante du fournisseur de modèle.
+
+## 2. Ce que lgaudit est, et n'est pas
+
+- C'est une **CLI Python** (`lgaudit`) avec des règles déterministes (ADR 0001), qui lit le code sans l'exécuter (ADR 0003) et rend une porte par code de sortie.
+- Ce n'est **pas** un générateur de projet (ADR 0002) : le README renvoie vers `langchain-ai/langchain-skills` pour créer.
+- Le modèle n'intervient que dans des **skills** qui expliquent un constat ; elles marchent dans Claude Code et dans Pi (même format `SKILL.md`), donc avec n'importe quel fournisseur, y compris Mistral.
+
+## 3. Utilisateurs
+
+- **L'ingénieur de l'équipe** : le lance en local et en CI, lit les constats techniques, pose des dérogations. Utilisateur principal.
+- **Le PO et le DPO** : lisent la partie « Pour le PO et le DPO » du rapport (risques RGPD, traçabilité, ce qui bloque et pourquoi), sans code.
+
+## 4. Commandes
+
+```
+lgaudit check [CHEMIN] [--format terminal|markdown|json|sarif] [--sortie FICHIER] [--import]
+lgaudit diff --base REF [--head REF] [CHEMIN] [...mêmes options]
+lgaudit rules            # liste les règles avec code, famille, gravité par défaut, explication
+lgaudit explain LGA201   # explication longue d'une règle, en français
+```
+
+- Code de sortie : 0 porte ouverte, 1 porte fermée (au moins un constat bloquant non couvert par une dérogation), 2 erreur d'usage.
+- `diff` extrait le modèle du graphe aux deux révisions git (via `git show`/`git worktree`, sans toucher l'arbre de travail) et applique les règles de compatibilité ; il applique aussi les règles normales à la révision `head`.
+- Configuration : `[tool.lgaudit]` dans `pyproject.toml` ou `lgaudit.toml` : gravités surchargées, chemins exclus, liste des clés sensibles en plus, et **dérogations** (`regle`, `endroit`, `justification` obligatoire, `auteur`, `date`). Une dérogation sans justification est elle-même un constat bloquant.
+
+## 5. Le modèle du graphe (extraction statique)
+
+À partir de l'AST Python : appels `StateGraph(...)` (et `MessagesState`), `add_node`, `add_edge`, `add_conditional_edges` (avec ou sans `path_map`), `add_sequence`, `set_entry_point`/`START`, `END`, `compile(checkpointer=..., interrupt_before/after=...)`, classes d'état (`TypedDict`, Pydantic, dataclass) avec types et réducteurs `Annotated[..., réducteur]`, fonctions de nœud et ce qu'elles contiennent (`interrupt(...)`, appels qui ressemblent à des effets de bord, `Command(goto=...)`), sous-graphes passés comme nœuds, `recursion_limit`, configuration des traces (variables `LANGSMITH_*`, `LANGFUSE_*`, OpenTelemetry) et des modèles (`init_chat_model`, classes `Chat*` en dur). Ce qui ne peut pas être résolu statiquement est marqué « inconnu » et ne produit jamais de faux constat bloquant. `--import` complète par `graph.get_graph()` quand l'équipe l'autorise.
+
+## 6. Catalogue des règles v0.1
+
+Gravité par défaut entre crochets. Chaque règle : code, titre, explication courte et longue en français, endroit (fichier, ligne, nœud ou clé), correction suggérée, et au moins un test positif et un test négatif sur un petit graphe d'exemple.
+
+**Compatibilité (comparaison seulement)**
+- LGA101 [bloquant] Nœud supprimé ou renommé : les fils en pause sur ce nœud ne peuvent plus reprendre.
+- LGA102 [bloquant] Clé d'état supprimée ou renommée.
+- LGA103 [bloquant] Type d'une clé rétréci, ou clé devenue obligatoire.
+- LGA104 [bloquant] Réducteur ajouté, retiré ou changé sur une clé existante.
+- LGA105 [avertissement] Arête retirée vers un nœud qui contient une interruption.
+
+**Rejeu**
+- LGA201 [bloquant] Effet de bord placé avant `interrupt()` dans le même nœud.
+- LGA202 [bloquant] `interrupt()` ou `interrupt_before/after` sans checkpointer au `compile`.
+- LGA203 [avertissement] Nœud à effet de bord sans clé d'idempotence visible.
+- LGA204 [avertissement] Effet de bord sensible (exécution de requête, envoi, écriture) sans nœud d'approbation humaine en amont.
+
+**Données personnelles**
+- LGA301 [bloquant] Clé d'état au nom de donnée personnelle (liste FR/EN extensible : salaire, rémunération, nir, numéro de sécurité sociale, iban, email, téléphone, adresse, date de naissance, santé, arrêt maladie, handicap…) persistée par un checkpointer sans politique de purge détectée.
+- LGA302 [bloquant] Checkpointer persistant (Postgres, SQLite fichier, Redis…) sans politique de rétention ou de purge détectée.
+- LGA303 [avertissement] Traces activées sans masquage du contenu des entrées et sorties.
+- LGA304 [avertissement] Journal ou trace qui écrit des résultats bruts plutôt qu'une empreinte.
+
+**Hygiène du graphe**
+- LGA401 [avertissement] Cycle sans compteur ni garde visible dans l'état.
+- LGA402 [avertissement] Nœud inaccessible depuis `START`.
+- LGA403 [avertissement] Nœud sans chemin vers `END`.
+- LGA404 [avertissement] Arête conditionnelle sans `path_map` : destinations invisibles pour l'audit et pour le dessin.
+- LGA405 [avertissement] Graphe cyclique sans `recursion_limit` explicite.
+
+**Dépendances**
+- LGA501 [avertissement, bloquant si gravité critique] Version de `langchain*`/`langgraph*` touchée par un avis de sécurité connu (via `pip-audit` sur le fichier de dépendances ou le lockfile, hors ligne si possible ; si `pip-audit` est indisponible, constat « non vérifié », jamais un faux vert).
+
+**Présence**
+- LGA601 [avertissement] Aucun jeu d'évaluation détecté.
+- LGA602 [avertissement] Évals présentes mais non lancées en CI.
+- LGA603 [avertissement] Aucune télémétrie configurée.
+- LGA604 [avertissement] Modèle codé en dur (classe `Chat*` d'un fournisseur) au lieu d'un modèle passé par configuration (`init_chat_model` ou injection) : changer de fournisseur demande de toucher au code.
+
+## 7. Rapports
+
+- **Terminal** : résumé par famille, constats triés par gravité, porte en dernière ligne.
+- **Markdown, en français** : en-tête (projet, révision, date, porte) ; « Pour l'équipe technique » (constats avec endroit, explication, correction, dérogations appliquées et leur justification) ; « Pour le PO et le DPO » (en langage non technique : risques RGPD, traçabilité, ce qui bloque la mise en production et pourquoi) ; le **diagramme Mermaid** du graphe généré par lgaudit, nœuds touchés par un constat mis en évidence.
+- **JSON** stable et documenté ; **SARIF** pour l'onglet sécurité de GitHub/GitLab.
+- Messages en français, codes de règle en anglais technique (`LGA201`).
+
+## 8. Intégrations
+
+- `action.yml` (GitHub Action composite) : `uses: andrami-pro/lgaudit@v0` lance `check` et `diff` contre la branche cible, publie le SARIF et le rapport en résumé de job.
+- Exemple GitLab CI dans la documentation.
+- `pre-commit` hook.
+- Skills dans `skills/` : `lgaudit-expliquer` (prend un constat JSON, explique en français, propose un correctif minimal, ne modifie rien sans accord) et `lgaudit-auditer` (lance l'audit et parcourt les constats avec l'utilisateur). Format `SKILL.md` compatible Claude Code et Pi ; `make install-skills` les copie dans `~/.claude/skills/` et `~/.pi/agent/skills/`.
+
+## 9. Preuves attendues pour la démo
+
+1. `lgaudit check` sur un projet LangGraph privé (lecture seule, rapport non publié) : constats réels, rapport Markdown et diagramme.
+2. `lgaudit check` sur un dépôt LangGraph **public** choisi par la mission (exemple officiel LangChain ou projet connu, licence ouverte, qui utilise `interrupt` et un checkpointer), cloné dans `demo/`, avec justification du choix.
+3. `lgaudit diff` sur un scénario reproductible (`demo/scenario_migration/`) : un nœud renommé et une clé supprimée entre deux commits ferment la porte ; la même évolution faite de façon additive la laisse ouverte.
+4. La skill `lgaudit-expliquer` lancée une fois dans Pi avec un modèle Mistral (preuve de l'indépendance du fournisseur), sortie archivée dans `demo/`.
+5. `docs/demo.md` : script de démonstration de 5 minutes en français.
+
+## 10. Hors périmètre v0.1
+
+Génération de projet, banc d'évals multi-modèles, export OpenTelemetry, interface web, Archify, publication PyPI.

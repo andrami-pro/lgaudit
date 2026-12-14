@@ -1,0 +1,3 @@
+# Les règles sont du code déterministe ; le modèle ne fait qu'expliquer
+
+Un audit doit tourner dans la CI d'une équipe qui traite des données RH : reproductible, gratuit, sans qu'aucun extrait de code ne sorte, et utilisable même quand un fournisseur de modèle est interdit. Les règles sont donc écrites en Python et lisent le code ; aucune ne dépend d'un modèle. Le modèle, n'importe lequel (Claude Code, Pi avec Mistral ou un modèle ouvert), intervient seulement après, dans une skill qui explique un constat et propose une correction. On a écarté un audit « par LLM » qui aurait trouvé plus de choses floues mais rendu une porte non reproductible.
