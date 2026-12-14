@@ -216,7 +216,7 @@ def verifier(projet: Projet, sans_reseau: bool = False) -> list[Constat]:
             if vuln.get("id", "") in vus:
                 continue
             vus.add(vuln.get("id", ""))
-            ids = [vuln.get("id", "")] + list(vuln.get("aliases", []))
+            ids = [vuln.get("id", ""), *vuln.get("aliases", [])]
             gravite = ""
             for ident in ids:
                 if ident.startswith(("GHSA", "PYSEC")):
