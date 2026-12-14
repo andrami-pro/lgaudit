@@ -1,0 +1,199 @@
+"""Le modèle du graphe : ce que lgaudit sait d'un projet audité, extrait du code sans l'exécuter.
+
+Tout ce qui ne peut pas être résolu statiquement vaut `INCONNU` ; une règle ne produit jamais
+de constat bloquant à partir d'une valeur inconnue.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+INCONNU = "?"
+START = "__start__"
+END = "__end__"
+
+
+@dataclass
+class Endroit:
+    fichier: str = ""
+    ligne: int = 0
+    noeud: str = ""
+    cle: str = ""
+    graphe: str = ""
+
+    def texte(self) -> str:
+        morceaux = []
+        if self.fichier:
+            morceaux.append(f"{self.fichier}:{self.ligne}" if self.ligne else self.fichier)
+        if self.graphe:
+            morceaux.append(f"graphe {self.graphe}")
+        if self.noeud:
+            morceaux.append(f"nœud {self.noeud}")
+        if self.cle:
+            morceaux.append(f"clé {self.cle}")
+        return " · ".join(morceaux) or "projet"
+
+
+@dataclass
+class EffetDeBord:
+    """Un appel qui laisse une trace hors de l'état."""
+
+    categorie: str  # requete | envoi | paiement | ecriture | outil | journal
+    appel: str  # texte de l'appel, ex. « client.query »
+    ligne: int
+    colonne: int
+    fichier: str
+    via: str = ""  # fonction intermédiaire si l'appel est dans une fonction appelée par le nœud
+
+    @property
+    def sensible(self) -> bool:
+        return self.categorie in {"requete", "envoi", "paiement", "ecriture", "outil"}
+
+
+@dataclass
+class Fonction:
+    """Ce que lgaudit a lu dans la fonction d'un nœud."""
+
+    nom: str
+    fichier: str
+    ligne: int
+    interruptions: list[int] = field(default_factory=list)  # lignes des appels interrupt()
+    effets: list[EffetDeBord] = field(default_factory=list)  # effets placés avant une interruption
+    effets_tous: list[EffetDeBord] = field(default_factory=list)
+    destinations_command: list[str] = field(default_factory=list)  # Command(goto=...) résolus
+    command_inconnu: bool = False  # Command(goto=...) non résolu
+    idempotence: bool = False  # une clé ou un contrôle d'idempotence est visible
+
+
+@dataclass
+class Noeud:
+    nom: str
+    fichier: str
+    ligne: int
+    fonction: Fonction | None = None
+    sous_graphe: bool = False
+    outils: bool = False  # ToolNode
+
+    @property
+    def interrompt(self) -> bool:
+        return bool(self.fonction and self.fonction.interruptions)
+
+
+@dataclass
+class Arete:
+    source: str
+    cible: str
+    ligne: int
+    conditionnelle: bool = False
+    etiquette: str = ""
+
+
+@dataclass
+class AreteConditionnelle:
+    source: str
+    ligne: int
+    fonction: str  # nom de la fonction de routage
+    path_map: bool  # destinations déclarées (path_map ou Literal)
+    destinations: list[str] = field(default_factory=list)
+    inconnu: bool = False  # destinations impossibles à connaître
+    garde: bool = False  # la fonction de routage compare un compteur
+
+
+@dataclass
+class Cle:
+    nom: str
+    type_texte: str
+    reducteur: str = ""
+    obligatoire: bool = False
+    ligne: int = 0
+
+
+@dataclass
+class Etat:
+    nom: str
+    fichier: str
+    ligne: int
+    genre: str  # typeddict | pydantic | dataclass | inconnu
+    cles: dict[str, Cle] = field(default_factory=dict)
+    inconnu: bool = False  # une partie de l'état n'a pas pu être lue (héritage hors projet…)
+
+
+@dataclass
+class Checkpointer:
+    genre: str  # absent | memoire | persistant | plateforme | inconnu
+    texte: str = ""
+    ligne: int = 0
+
+
+@dataclass
+class Graphe:
+    ident: str  # fichier::portée::variable, stable entre deux révisions
+    nom: str  # nom court affiché
+    fichier: str
+    ligne: int
+    etat: Etat | None = None
+    noeuds: dict[str, Noeud] = field(default_factory=dict)
+    aretes: list[Arete] = field(default_factory=list)
+    conditionnelles: list[AreteConditionnelle] = field(default_factory=list)
+    compile: bool = False
+    compile_ligne: int = 0
+    checkpointer: Checkpointer = field(default_factory=lambda: Checkpointer("absent"))
+    interrupt_before: list[str] = field(default_factory=list)
+    interrupt_after: list[str] = field(default_factory=list)
+    sous_graphe: bool = False  # utilisé comme nœud d'un autre graphe
+    inconnu: bool = False  # nœuds ou arêtes ajoutés de façon non résolue
+
+    def cibles(self, connues_seulement: bool = True) -> dict[str, set[str]]:
+        """Arêtes sortantes de chaque nœud (y compris START), conditionnelles et Command comprises.
+
+        Avec connues_seulement=False, une destination inconnue relie le nœud à tous les nœuds et à END.
+        """
+        tous = set(self.noeuds) | {END}
+        sortie: dict[str, set[str]] = {n: set() for n in [START, *self.noeuds]}
+        for a in self.aretes:
+            sortie.setdefault(a.source, set()).add(a.cible)
+        for c in self.conditionnelles:
+            sortie.setdefault(c.source, set()).update(c.destinations)
+            if c.inconnu and not connues_seulement:
+                sortie[c.source].update(tous)
+        for nom, n in self.noeuds.items():
+            if n.fonction:
+                sortie[nom].update(n.fonction.destinations_command)
+                if n.fonction.command_inconnu and not connues_seulement:
+                    sortie[nom].update(tous)
+        return sortie
+
+    @property
+    def interruptions(self) -> set[str]:
+        """Nœuds où un fil peut se mettre en pause."""
+        noms = {n for n, noeud in self.noeuds.items() if noeud.interrompt}
+        noms |= {n for n in self.interrupt_before + self.interrupt_after if n in self.noeuds}
+        return noms
+
+
+@dataclass
+class Fichier:
+    chemin: str
+    texte: str
+
+
+@dataclass
+class Projet:
+    racine: str
+    graphes: list[Graphe] = field(default_factory=list)
+    fichiers_python: list[str] = field(default_factory=list)
+    erreurs_lecture: list[str] = field(default_factory=list)
+    # Signaux transverses
+    recursion_limit: bool = False
+    purge: list[str] = field(default_factory=list)  # indices d'une politique de purge ou de rétention
+    traces: list[str] = field(default_factory=list)  # où des traces sont activées ou prévues
+    masquage: list[str] = field(default_factory=list)  # où un masquage des traces est configuré
+    journaux_bruts: list[Endroit] = field(default_factory=list)
+    modeles_en_dur: list[tuple[Endroit, str]] = field(default_factory=list)
+    modeles_configures: list[Endroit] = field(default_factory=list)
+    evals: list[str] = field(default_factory=list)
+    evals_en_ci: list[str] = field(default_factory=list)
+    fichiers_ci: list[str] = field(default_factory=list)
+    fichiers_dependances: list[str] = field(default_factory=list)
+    plateforme: bool = False  # langgraph.json : le checkpointer est fourni par LangGraph Platform
+    plateforme_ttl: bool = False

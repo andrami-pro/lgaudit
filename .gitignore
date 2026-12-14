@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+# Rapports d'audit de projets privés : jamais publiés
+demo/prive/
+# Rapports générés localement
+lgaudit.sarif
+lgaudit-rapport.md
