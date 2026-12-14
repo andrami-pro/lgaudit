@@ -55,7 +55,7 @@ lgaudit diff --base main --head additive demo/scenario_migration/depot --sans-re
 Montrer `action.yml` et l'exemple du README :
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@v5
 - uses: andrami-pro/lgaudit@v0
 ```
 
