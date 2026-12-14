@@ -94,3 +94,17 @@ def test_lga501_non_verifie_sans_reseau(tmp_path):
 def test_lga501_negatif_projet_sans_langchain(tmp_path):
     p = lire(tmp_path, {"requirements.txt": "requests==2.0\n"})
     assert dependances.verifier(p) == []
+
+
+def test_pyproject_mots_cles_ignores(tmp_path):
+    p = lire(
+        tmp_path,
+        {"pyproject.toml": '[project]\nname = "x"\nkeywords = ["langgraph"]\ndependencies = ["rich"]\n'},
+    )
+    assert dependances.verifier(p) == []
+
+
+def test_pyproject_non_epingle_non_verifie(tmp_path):
+    p = lire(tmp_path, {"pyproject.toml": '[project]\nname = "x"\ndependencies = ["langgraph>=1.0"]\n'})
+    (c,) = dependances.verifier(p)
+    assert c.message.startswith("Non vérifié") and "épinglées" in c.message

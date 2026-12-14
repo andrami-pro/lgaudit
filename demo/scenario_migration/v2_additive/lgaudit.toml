@@ -1,0 +1,7 @@
+# Dérogation : l'ancien nœud reste en place, volontairement inaccessible, le temps que les fils en pause reprennent.
+[[derogations]]
+regle = "LGA402"
+endroit = "valider"
+justification = "Ancien nom du nœud d'approbation, conservé pour les fils en pause ; à retirer après le 2027-01-31."
+auteur = "équipe agents"
+date = "2026-12-14"

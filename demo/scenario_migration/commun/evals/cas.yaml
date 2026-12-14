@@ -1,0 +1,4 @@
+- demande: {montant: 42.0, categorie: repas}
+  attendu: auto
+- demande: {montant: 850.0, categorie: hotel}
+  attendu: approbation

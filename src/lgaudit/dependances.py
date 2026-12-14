@@ -58,9 +58,14 @@ def versions_epinglees(racine: Path, fichiers: list[str]) -> tuple[dict[str, str
                     if SURVEILLES.match(paquet) and version:
                         trouves.setdefault(normaliser(paquet), version)
         elif nom == "pyproject.toml":
-            non_epingle = non_epingle or bool(re.search(r"[\"'](langchain|langgraph)[\w-]*", contenu))
-            for m in re.finditer(r"[\"']((?:langchain|langgraph)[\w-]*)\s*==\s*([\w.]+)", contenu):
-                trouves.setdefault(normaliser(m.group(1)), m.group(2))
+            for exigence in exigences_pyproject(contenu):
+                m = re.match(r"\s*([\w.-]+)(\[[^\]]*\])?\s*(==\s*([\w.]+))?", exigence)
+                if not m or not SURVEILLES.match(m.group(1)):
+                    continue
+                if m.group(4):
+                    trouves.setdefault(normaliser(m.group(1)), m.group(4))
+                else:
+                    non_epingle = True
         else:
             for ligne in contenu.splitlines():
                 ligne = ligne.split("#")[0].strip()
@@ -74,6 +79,25 @@ def versions_epinglees(racine: Path, fichiers: list[str]) -> tuple[dict[str, str
         if trouves and not source:
             source = relatif
     return trouves, source, non_epingle
+
+
+def exigences_pyproject(contenu: str) -> list[str]:
+    """Les exigences déclarées dans pyproject.toml (PEP 621, groupes, Poetry)."""
+    try:
+        donnees = tomllib.loads(contenu)
+    except tomllib.TOMLDecodeError:
+        return []
+    projet = donnees.get("project", {})
+    exigences = list(projet.get("dependencies", []))
+    for groupe in (projet.get("optional-dependencies") or {}).values():
+        exigences += groupe
+    for groupe in (donnees.get("dependency-groups") or {}).values():
+        exigences += [e for e in groupe if isinstance(e, str)]
+    poetry = donnees.get("tool", {}).get("poetry", {})
+    for nom_dep, version in (poetry.get("dependencies") or {}).items():
+        version = version.get("version", "") if isinstance(version, dict) else str(version)
+        exigences.append(f"{nom_dep}=={version}" if re.fullmatch(r"[\d.]+", version) else nom_dep)
+    return [str(e) for e in exigences]
 
 
 def commande_pip_audit() -> list[str] | None:

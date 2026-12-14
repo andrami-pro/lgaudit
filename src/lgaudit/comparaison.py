@@ -145,12 +145,7 @@ def comparer_graphes(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
         ajoutes = set(nouveau.noeuds) - set(ancien.noeuds)
         for nom in sorted(set(ancien.noeuds) - set(nouveau.noeuds)):
             noeud = ancien.noeuds[nom]
-            fonction = noeud.fonction.nom if noeud.fonction else ""
-            renomme = [
-                a
-                for a in ajoutes
-                if nouveau.noeuds[a].fonction and fonction and nouveau.noeuds[a].fonction.nom == fonction
-            ]
+            renomme = [a for a in sorted(ajoutes) if meme_fonction(noeud, nouveau.noeuds[a])]
             suite = f" (renommé en « {renomme[0]} » ?)" if renomme else ""
             pause = (
                 " Des fils peuvent être en pause sur ce nœud (interruption)."
@@ -186,6 +181,14 @@ def comparer_graphes(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
                     )
                 )
     return constats
+
+
+def meme_fonction(avant, apres) -> bool:
+    """Même fonction (même nom) ou même corps sous un autre nom."""
+    a, b = avant.fonction, apres.fonction
+    if a is None or b is None:
+        return False
+    return a.nom == b.nom or (bool(a.empreinte) and a.empreinte == b.empreinte)
 
 
 def comparer_etats(ancien: Graphe, nouveau: Graphe) -> list[Constat]:

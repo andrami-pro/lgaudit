@@ -11,3 +11,4 @@ demo/prive/
 # Rapports générés localement
 lgaudit.sarif
 lgaudit-rapport.md
+demo/scenario_migration/depot/

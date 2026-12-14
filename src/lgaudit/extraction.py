@@ -8,6 +8,7 @@ add_conditional_edges, add_sequence, set_entry_point, set_finish_point, compile.
 from __future__ import annotations
 
 import ast
+import hashlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
@@ -988,6 +989,7 @@ def analyser_fonction(
                         fn.interruptions.append(appel.lineno)
                         positions_interrupt.append(appel)
     fn.effets_tous = [e for e, _ in effets]
+    fn.empreinte = hashlib.sha256("".join(ast.dump(i) for i in corps).encode()).hexdigest()[:16]
     fn.idempotence = any(h.IDEMPOTENCE.search(s or "") for s in sources)
     if positions_interrupt and isinstance(definition, FONCTIONS):
         parents = carte_parents(definition)

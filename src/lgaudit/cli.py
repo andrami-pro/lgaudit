@@ -172,6 +172,10 @@ def commande_diff(args) -> Resultat:
             base.racine = str(racine.resolve())
         if args.head:
             with revision(racine, args.head) as dossier_tete:
+                if (
+                    not args.config
+                ):  # la configuration (dérogations comprises) est celle de la révision comparée
+                    config = charger_config(args, dossier_tete)
                 tete = lire_projet(dossier_tete, config)
                 limites: list[str] = []
                 constats = comparer(base, tete) + auditer(tete, config)

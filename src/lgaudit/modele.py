@@ -63,6 +63,7 @@ class Fonction:
     destinations_command: list[str] = field(default_factory=list)  # Command(goto=...) résolus
     command_inconnu: bool = False  # Command(goto=...) non résolu
     idempotence: bool = False  # une clé ou un contrôle d'idempotence est visible
+    empreinte: str = ""  # empreinte du corps, pour reconnaître un nœud renommé
 
 
 @dataclass
