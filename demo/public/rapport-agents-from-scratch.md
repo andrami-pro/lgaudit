@@ -4,7 +4,7 @@
 |---|---|
 | Projet | `agents-from-scratch` |
 | Révision | `603fc7a` |
-| Date | 2026-12-14 23:48 CET |
+| Date | 2026-12-14 23:59 CET |
 | Type | audit |
 | Porte | **fermée** : 7 bloquant(s), 27 avertissement(s), 0 dérogation(s) |
 | Outil | lgaudit 0.1.0, règles déterministes, code lu sans être exécuté |
@@ -363,7 +363,7 @@ flowchart TD
     n___start__(["START"])
     n___end__(["END"])
     n_llm_call["llm_call"]
-    n_interrupt_handler{{"⏸ interrupt_handler"}}
+    n_interrupt_handler{{"interrupt_handler"}}
     n___start__ --> n_llm_call
     n_llm_call -.-> n_interrupt_handler
     n_llm_call -.-> n___end__
@@ -384,7 +384,7 @@ flowchart TD
     n___start__(["START"])
     n___end__(["END"])
     n_triage_router["triage_router"]
-    n_triage_interrupt_handler{{"⏸ triage_interrupt_handler"}}
+    n_triage_interrupt_handler{{"triage_interrupt_handler"}}
     n_response_agent[["response_agent"]]
     n___start__ --> n_triage_router
     n_triage_router -.->|"Command"| n_triage_interrupt_handler
@@ -405,7 +405,7 @@ flowchart TD
     n___start__(["START"])
     n___end__(["END"])
     n_llm_call["llm_call"]
-    n_interrupt_handler{{"⏸ interrupt_handler"}}
+    n_interrupt_handler{{"interrupt_handler"}}
     n___start__ --> n_llm_call
     n_llm_call -.-> n_interrupt_handler
     n_llm_call -.-> n___end__
@@ -426,7 +426,7 @@ flowchart TD
     n___start__(["START"])
     n___end__(["END"])
     n_triage_router["triage_router"]
-    n_triage_interrupt_handler{{"⏸ triage_interrupt_handler"}}
+    n_triage_interrupt_handler{{"triage_interrupt_handler"}}
     n_response_agent[["response_agent"]]
     n___start__ --> n_triage_router
     n_triage_router -.->|"Command"| n_triage_interrupt_handler
@@ -447,7 +447,7 @@ flowchart TD
     n___start__(["START"])
     n___end__(["END"])
     n_llm_call["llm_call"]
-    n_interrupt_handler{{"⏸ interrupt_handler"}}
+    n_interrupt_handler{{"interrupt_handler"}}
     n_mark_as_read_node["mark_as_read_node"]
     n___start__ --> n_llm_call
     n_mark_as_read_node --> n___end__
@@ -471,7 +471,7 @@ flowchart TD
     n___start__(["START"])
     n___end__(["END"])
     n_triage_router["triage_router"]
-    n_triage_interrupt_handler{{"⏸ triage_interrupt_handler"}}
+    n_triage_interrupt_handler{{"triage_interrupt_handler"}}
     n_response_agent[["response_agent"]]
     n_mark_as_read_node["mark_as_read_node"]
     n___start__ --> n_triage_router

@@ -1,0 +1,33 @@
+{
+  "code": "LGA201",
+  "titre": "Effet de bord avant interrupt()",
+  "famille": "rejeu",
+  "gravite": "bloquant",
+  "bloque": true,
+  "message": "Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués.",
+  "endroit": {
+    "fichier": "src/email_assistant/email_assistant_hitl.py",
+    "ligne": 199,
+    "noeud": "interrupt_handler",
+    "cle": "",
+    "graphe": "agent_builder"
+  },
+  "correction": "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le rendre idempotent avec une clé enregistrée dans l'état.",
+  "explication": "À la reprise, le nœud repart du début : cet effet de bord sera répété.",
+  "derogation": null,
+  "details": {
+    "appels": [
+      "tool.invoke",
+      "tool.invoke",
+      "tool.invoke",
+      "tool.invoke"
+    ],
+    "lignes": [
+      199,
+      255,
+      284,
+      294
+    ],
+    "categorie": "outil"
+  }
+}

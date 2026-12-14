@@ -179,3 +179,12 @@ def test_rules_et_explain(capsys):
 
 def test_dossier_introuvable(tmp_path):
     assert main(["check", str(tmp_path / "absent")]) == 2
+
+
+def test_docs_regles_a_jour(capsys):
+    from pathlib import Path
+
+    main(["rules", "--format", "markdown"])
+    genere = capsys.readouterr().out
+    fichier = Path(__file__).parent.parent / "docs" / "regles.md"
+    assert fichier.read_text(encoding="utf-8").strip() == genere.strip(), "lancer `make regles`"

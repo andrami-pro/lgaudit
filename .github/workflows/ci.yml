@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --all-extras
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+      - run: make demo
+
+  action:
+    # L'action elle-même, sur le scénario de démonstration : la version cassante doit fermer la porte.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: demo/scenario_migration/generer.sh
+      - run: git -C demo/scenario_migration/depot checkout -q cassante
+      - id: cassante
+        uses: ./
+        with:
+          path: demo/scenario_migration/depot
+          base: main
+          args: --sans-reseau
+          upload-sarif: "false"
+          fail-on-gate: "false"
+      - run: test "${{ steps.cassante.outputs.porte }}" = "fermee"
+      - run: git -C demo/scenario_migration/depot checkout -q additive
+      - id: additive
+        uses: ./
+        with:
+          path: demo/scenario_migration/depot
+          base: main
+          args: --sans-reseau
+          upload-sarif: "false"
+      - run: test "${{ steps.additive.outputs.porte }}" = "ouverte"

@@ -6,7 +6,7 @@
   "projet": "agents-from-scratch",
   "revision": "603fc7a",
   "base": null,
-  "date": "2026-12-14 23:48 CET",
+  "date": "2026-12-14 23:59 CET",
   "porte": "fermee",
   "resume": {
     "bloquants": 7,
@@ -203,8 +203,8 @@
           {
             "id": "PYSEC-2026-1518",
             "alias": [
-              "GHSA-6qv9-48xg-fc7f",
-              "CVE-2025-65106"
+              "CVE-2025-65106",
+              "GHSA-6qv9-48xg-fc7f"
             ],
             "gravite": "HIGH",
             "corrige_dans": [
@@ -227,8 +227,8 @@
           {
             "id": "PYSEC-2026-2562",
             "alias": [
-              "CVE-2026-26013",
-              "GHSA-2g6r-c272-w58r"
+              "GHSA-2g6r-c272-w58r",
+              "CVE-2026-26013"
             ],
             "gravite": "LOW",
             "corrige_dans": [
@@ -238,8 +238,8 @@
           {
             "id": "PYSEC-2026-2563",
             "alias": [
-              "GHSA-926x-3r5x-gfhw",
-              "CVE-2026-40087"
+              "CVE-2026-40087",
+              "GHSA-926x-3r5x-gfhw"
             ],
             "gravite": "MODERATE",
             "corrige_dans": [
@@ -250,8 +250,8 @@
           {
             "id": "PYSEC-2026-2564",
             "alias": [
-              "CVE-2026-44843",
-              "GHSA-pjwx-r37v-7724"
+              "GHSA-pjwx-r37v-7724",
+              "CVE-2026-44843"
             ],
             "gravite": "HIGH",
             "corrige_dans": [
@@ -262,8 +262,8 @@
           {
             "id": "PYSEC-2026-2193",
             "alias": [
-              "CVE-2026-34070",
-              "GHSA-qh6h-p6c9-ff54"
+              "GHSA-qh6h-p6c9-ff54",
+              "CVE-2026-34070"
             ],
             "gravite": "HIGH",
             "corrige_dans": [
@@ -630,7 +630,12 @@
       "correction": "Passer `config={\"recursion_limit\": N}` à l'invocation ou via `.with_config(recursion_limit=N)`.",
       "explication": "Le graphe contient une boucle et aucune `recursion_limit` explicite n'est configurée.",
       "derogation": null,
-      "details": {}
+      "details": {
+        "noeuds": [
+          "environment",
+          "llm_call"
+        ]
+      }
     },
     {
       "code": "LGA405",
@@ -649,7 +654,12 @@
       "correction": "Passer `config={\"recursion_limit\": N}` à l'invocation ou via `.with_config(recursion_limit=N)`.",
       "explication": "Le graphe contient une boucle et aucune `recursion_limit` explicite n'est configurée.",
       "derogation": null,
-      "details": {}
+      "details": {
+        "noeuds": [
+          "interrupt_handler",
+          "llm_call"
+        ]
+      }
     },
     {
       "code": "LGA405",
@@ -668,7 +678,12 @@
       "correction": "Passer `config={\"recursion_limit\": N}` à l'invocation ou via `.with_config(recursion_limit=N)`.",
       "explication": "Le graphe contient une boucle et aucune `recursion_limit` explicite n'est configurée.",
       "derogation": null,
-      "details": {}
+      "details": {
+        "noeuds": [
+          "interrupt_handler",
+          "llm_call"
+        ]
+      }
     },
     {
       "code": "LGA405",
@@ -687,7 +702,12 @@
       "correction": "Passer `config={\"recursion_limit\": N}` à l'invocation ou via `.with_config(recursion_limit=N)`.",
       "explication": "Le graphe contient une boucle et aucune `recursion_limit` explicite n'est configurée.",
       "derogation": null,
-      "details": {}
+      "details": {
+        "noeuds": [
+          "interrupt_handler",
+          "llm_call"
+        ]
+      }
     },
     {
       "code": "LGA501",
@@ -762,8 +782,8 @@
           {
             "id": "PYSEC-2026-76",
             "alias": [
-              "GHSA-r7w7-9xr2-qq2r",
-              "CVE-2026-41488"
+              "CVE-2026-41488",
+              "GHSA-r7w7-9xr2-qq2r"
             ],
             "gravite": "LOW",
             "corrige_dans": [
@@ -810,8 +830,8 @@
           {
             "id": "PYSEC-2026-77",
             "alias": [
-              "GHSA-fv5p-p927-qmxr",
-              "CVE-2026-41481"
+              "CVE-2026-41481",
+              "GHSA-fv5p-p927-qmxr"
             ],
             "gravite": "MODERATE",
             "corrige_dans": [
@@ -884,8 +904,8 @@
           {
             "id": "PYSEC-2026-3858",
             "alias": [
-              "CVE-2026-55236",
-              "GHSA-jfj5-wrj9-63x4"
+              "GHSA-jfj5-wrj9-63x4",
+              "CVE-2026-55236"
             ],
             "gravite": "MODERATE",
             "corrige_dans": [
@@ -942,8 +962,8 @@
           {
             "id": "PYSEC-2026-1527",
             "alias": [
-              "CVE-2025-64439",
-              "GHSA-wwqv-p2pp-99h5"
+              "GHSA-wwqv-p2pp-99h5",
+              "CVE-2025-64439"
             ],
             "gravite": "HIGH",
             "corrige_dans": [
@@ -1001,9 +1021,9 @@
           {
             "id": "PYSEC-2026-2194",
             "alias": [
-              "GHSA-w39p-vh2g-g8g5",
               "PYSEC-2026-2575",
-              "CVE-2026-48776"
+              "CVE-2026-48776",
+              "GHSA-w39p-vh2g-g8g5"
             ],
             "gravite": "MODERATE",
             "corrige_dans": [
@@ -1024,8 +1044,8 @@
           {
             "id": "PYSEC-2026-4240",
             "alias": [
-              "GHSA-fvww-7h3r-vfhp",
-              "CVE-2026-104873"
+              "CVE-2026-104873",
+              "GHSA-fvww-7h3r-vfhp"
             ],
             "gravite": "HIGH",
             "corrige_dans": [

@@ -330,6 +330,7 @@ def regles_hygiene(g: Graphe, projet: Projet) -> list[Constat]:
                 "LGA405",
                 f"Le graphe « {g.nom} » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet.",
                 Endroit(g.fichier, g.compile_ligne or g.ligne, graphe=g.nom),
+                noeuds=sorted(set().union(*boucles)),
             )
         )
     # Accessibilité : avec les destinations inconnues comptées comme « partout » (aucun faux constat).

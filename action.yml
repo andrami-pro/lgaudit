@@ -1,0 +1,92 @@
+name: lgaudit
+description: Audit and CI gate for LangGraph projects (in-flight thread compatibility, replay after interrupt(), personal data, graph hygiene).
+author: andrami-pro
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: Folder of the LangGraph project to audit.
+    default: "."
+  base:
+    description: Git ref to compare against (enables the compatibility rules LGA101-LGA105). Defaults to the pull request base branch; empty on push.
+    default: ""
+  config:
+    description: Optional configuration file (defaults to lgaudit.toml or [tool.lgaudit] in pyproject.toml).
+    default: ""
+  args:
+    description: Extra arguments passed to lgaudit (e.g. --sans-reseau).
+    default: ""
+  upload-sarif:
+    description: Upload the SARIF report to GitHub code scanning (needs `security-events: write`).
+    default: "true"
+  fail-on-gate:
+    description: Fail the job when the gate is closed (exit code 1).
+    default: "true"
+  python-version:
+    description: Python used to run lgaudit (the audited code is never executed).
+    default: "3.12"
+
+outputs:
+  porte:
+    description: "Gate decision: ouverte (open) or fermee (closed)."
+    value: ${{ steps.lgaudit.outputs.porte }}
+  sarif:
+    description: Path of the SARIF report.
+    value: ${{ steps.lgaudit.outputs.sarif }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install lgaudit
+      shell: bash
+      run: python -m pip install --quiet "${{ github.action_path }}[deps]"
+
+    - name: Run lgaudit
+      id: lgaudit
+      shell: bash
+      env:
+        LGA_PATH: ${{ inputs.path }}
+        LGA_BASE: ${{ inputs.base || (github.base_ref && format('origin/{0}', github.base_ref)) || '' }}
+        LGA_CONFIG: ${{ inputs.config }}
+        LGA_ARGS: ${{ inputs.args }}
+      run: |
+        set +e
+        sarif="$RUNNER_TEMP/lgaudit.sarif"
+        markdown="$RUNNER_TEMP/lgaudit.md"
+        options=(--format terminal --rapport "sarif=$sarif" --rapport "markdown=$markdown")
+        [ -n "$LGA_CONFIG" ] && options+=(--config "$LGA_CONFIG")
+        if [ -n "$LGA_BASE" ]; then
+          branche="${LGA_BASE#origin/}"
+          git -C "$LGA_PATH" fetch --quiet --no-tags origin "+refs/heads/$branche:refs/remotes/origin/$branche" 2>/dev/null
+          lgaudit diff --base "$LGA_BASE" "$LGA_PATH" "${options[@]}" $LGA_ARGS
+        else
+          lgaudit check "$LGA_PATH" "${options[@]}" $LGA_ARGS
+        fi
+        code=$?
+        [ -f "$markdown" ] && cat "$markdown" >> "$GITHUB_STEP_SUMMARY"
+        if [ "$code" -eq 0 ]; then echo "porte=ouverte" >> "$GITHUB_OUTPUT"
+        elif [ "$code" -eq 1 ]; then echo "porte=fermee" >> "$GITHUB_OUTPUT"
+        else echo "lgaudit: usage error (exit $code)"; exit "$code"; fi
+        echo "sarif=$sarif" >> "$GITHUB_OUTPUT"
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+
+    - name: Upload SARIF
+      if: always() && inputs.upload-sarif == 'true' && steps.lgaudit.outputs.sarif != ''
+      continue-on-error: true
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ steps.lgaudit.outputs.sarif }}
+        category: lgaudit
+
+    - name: Gate
+      if: inputs.fail-on-gate == 'true' && steps.lgaudit.outputs.porte == 'fermee'
+      shell: bash
+      run: |
+        echo "::error title=lgaudit::Gate closed: at least one blocking finding (see the job summary)."
+        exit 1

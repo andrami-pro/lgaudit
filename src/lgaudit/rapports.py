@@ -124,9 +124,13 @@ def ident_mermaid(nom: str) -> str:
 def mermaid(g: Graphe, constats: list[Constat]) -> str:
     touches: dict[str, str] = {}
     for c in constats:
-        if c.endroit.graphe != g.nom or not c.endroit.noeud or c.derogation:
+        e = c.endroit
+        if c.derogation or e.graphe != g.nom or (e.noeud and e.noeud not in g.noeuds):
             continue
-        noeuds = c.details.get("noeuds") or [c.endroit.noeud]
+        # Plusieurs graphes peuvent porter le même nom dans des fichiers différents.
+        if e.fichier != g.fichier and not (e.noeud and g.noeuds[e.noeud].fichier == e.fichier):
+            continue
+        noeuds = c.details.get("noeuds") or ([c.endroit.noeud] if c.endroit.noeud else [])
         for n in noeuds:
             if touches.get(n) != BLOQUANT:
                 touches[n] = c.gravite
@@ -134,7 +138,7 @@ def mermaid(g: Graphe, constats: list[Constat]) -> str:
     for nom, noeud in g.noeuds.items():
         etiquette = nom.replace('"', "'")
         if noeud.interrompt or nom in g.interrupt_before + g.interrupt_after:
-            lignes.append(f'    {ident_mermaid(nom)}{{{{"⏸ {etiquette}"}}}}')
+            lignes.append(f'    {ident_mermaid(nom)}{{{{"{etiquette}"}}}}')
         elif noeud.sous_graphe:
             lignes.append(f'    {ident_mermaid(nom)}[["{etiquette}"]]')
         else:
