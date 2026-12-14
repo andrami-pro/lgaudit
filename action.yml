@@ -7,25 +7,25 @@ branding:
 
 inputs:
   path:
-    description: Folder of the LangGraph project to audit.
+    description: "Folder of the LangGraph project to audit."
     default: "."
   base:
-    description: Git ref to compare against (enables the compatibility rules LGA101-LGA105). Defaults to the pull request base branch; empty on push.
+    description: "Git ref to compare against (enables the compatibility rules LGA101-LGA105). Defaults to the pull request base branch; empty on push."
     default: ""
   config:
-    description: Optional configuration file (defaults to lgaudit.toml or [tool.lgaudit] in pyproject.toml).
+    description: "Optional configuration file (defaults to lgaudit.toml or [tool.lgaudit] in pyproject.toml)."
     default: ""
   args:
-    description: Extra arguments passed to lgaudit (e.g. --sans-reseau).
+    description: "Extra arguments passed to lgaudit (e.g. --sans-reseau)."
     default: ""
   upload-sarif:
-    description: Upload the SARIF report to GitHub code scanning (needs `security-events: write`).
+    description: "Upload the SARIF report to GitHub code scanning (needs `security-events: write`)."
     default: "true"
   fail-on-gate:
-    description: Fail the job when the gate is closed (exit code 1).
+    description: "Fail the job when the gate is closed (exit code 1)."
     default: "true"
   python-version:
-    description: Python used to run lgaudit (the audited code is never executed).
+    description: "Python used to run lgaudit (the audited code is never executed)."
     default: "3.12"
 
 outputs:
@@ -33,7 +33,7 @@ outputs:
     description: "Gate decision: ouverte (open) or fermee (closed)."
     value: ${{ steps.lgaudit.outputs.porte }}
   sarif:
-    description: Path of the SARIF report.
+    description: "Path of the SARIF report."
     value: ${{ steps.lgaudit.outputs.sarif }}
 
 runs:
