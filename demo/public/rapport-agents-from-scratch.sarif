@@ -1,0 +1,896 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "lgaudit",
+          "version": "0.1.0",
+          "informationUri": "https://github.com/andrami-pro/lgaudit",
+          "rules": [
+            {
+              "id": "LGA201",
+              "name": "Effet de bord avant interrupt()",
+              "shortDescription": {
+                "text": "Effet de bord avant interrupt()"
+              },
+              "fullDescription": {
+                "text": "Quand un humain répond à `interrupt()`, LangGraph réexécute le nœud depuis sa première ligne. Tout ce qui est placé avant l'interruption est rejoué : un paiement, un envoi, une écriture ou une requête facturée se produit deux fois (cas reproduit de double paiement, issue langgraph #9185 ; appels d'outils longs rejoués, #7417)."
+              },
+              "help": {
+                "text": "À la reprise, le nœud repart du début : cet effet de bord sera répété.\nCorrection : Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le rendre idempotent avec une clé enregistrée dans l'état."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "rejeu"
+                ]
+              }
+            },
+            {
+              "id": "LGA203",
+              "name": "Effet de bord sans clé d'idempotence",
+              "shortDescription": {
+                "text": "Effet de bord sans clé d'idempotence"
+              },
+              "fullDescription": {
+                "text": "Un nœud peut s'exécuter plus d'une fois : reprise après une erreur, politique de nouvelle tentative, rejeu après interruption. Un effet de bord sans clé d'idempotence visible (identifiant d'opération, upsert, contrôle « déjà fait ») peut alors se produire plusieurs fois."
+              },
+              "help": {
+                "text": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.\nCorrection : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "rejeu"
+                ]
+              }
+            },
+            {
+              "id": "LGA204",
+              "name": "Effet de bord sensible sans approbation humaine",
+              "shortDescription": {
+                "text": "Effet de bord sensible sans approbation humaine"
+              },
+              "fullDescription": {
+                "text": "Pour un agent qui exécute des requêtes, envoie des messages ou écrit des données, une validation humaine avant l'action est la barrière la plus simple contre une erreur du modèle. lgaudit cherche un nœud contenant `interrupt()` ou un `interrupt_before` sur tous les chemins qui mènent au nœud."
+              },
+              "help": {
+                "text": "Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.\nCorrection : Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "rejeu"
+                ]
+              }
+            },
+            {
+              "id": "LGA301",
+              "name": "Donnée personnelle persistée sans purge",
+              "shortDescription": {
+                "text": "Donnée personnelle persistée sans purge"
+              },
+              "fullDescription": {
+                "text": "Chaque point de reprise est une copie complète de l'état. Une clé comme `salaire`, `email` ou `date_naissance` se retrouve donc stockée à chaque étape de chaque conversation, sans politique de purge détectée (TTL, suppression des fils, rétention). Le RGPD impose une durée de conservation limitée et justifiée."
+              },
+              "help": {
+                "text": "Cette clé d'état porte une donnée personnelle et le checkpointer la conserve sans limite de durée.\nCorrection : Ne garder dans l'état que des identifiants ou des agrégats, et configurer une purge (TTL du checkpointer, suppression des fils terminés, `delete_thread`)."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "données personnelles"
+                ]
+              }
+            },
+            {
+              "id": "LGA302",
+              "name": "Checkpointer persistant sans rétention",
+              "shortDescription": {
+                "text": "Checkpointer persistant sans rétention"
+              },
+              "fullDescription": {
+                "text": "Un checkpointer Postgres, SQLite fichier, Redis… garde tous les points de reprise de tous les fils, indéfiniment par défaut. Ils contiennent les questions, les réponses et les résultats. Sans TTL ni purge, la base grossit et les données restent au-delà de toute durée de conservation."
+              },
+              "help": {
+                "text": "Les points de reprise sont stockés durablement sans politique de purge détectée.\nCorrection : Configurer une rétention : TTL du checkpointer (LangGraph Platform : `checkpointer.ttl` dans langgraph.json), tâche planifiée qui supprime les fils terminés (`delete_thread`), ou les deux."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "données personnelles"
+                ]
+              }
+            },
+            {
+              "id": "LGA303",
+              "name": "Traces sans masquage",
+              "shortDescription": {
+                "text": "Traces sans masquage"
+              },
+              "fullDescription": {
+                "text": "LangSmith, Langfuse ou OpenTelemetry enregistrent par défaut le texte complet des entrées et sorties de chaque étape : questions, requêtes générées, résultats. Pour des données RH, c'est un transfert de données personnelles vers un outil tiers."
+              },
+              "help": {
+                "text": "Les traces envoient le contenu des entrées et sorties sans masquage.\nCorrection : Activer le masquage (`LANGSMITH_HIDE_INPUTS` / `LANGSMITH_HIDE_OUTPUTS`, anonymiseur, `mask=` de Langfuse) ou n'envoyer que des métadonnées."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "données personnelles"
+                ]
+              }
+            },
+            {
+              "id": "LGA401",
+              "name": "Cycle sans compteur ni garde",
+              "shortDescription": {
+                "text": "Cycle sans compteur ni garde"
+              },
+              "fullDescription": {
+                "text": "Une boucle (autocorrection, agent ↔ outils) qui ne s'arrête que sur la décision du modèle peut tourner jusqu'à `recursion_limit` : coût, latence et erreur finale. lgaudit cherche une comparaison numérique dans les fonctions de routage du cycle ou un compteur dans l'état."
+              },
+              "help": {
+                "text": "Une boucle du graphe ne montre aucun compteur ni condition d'arrêt chiffrée.\nCorrection : Ajouter un compteur dans l'état (`tentatives`) et une comparaison dans la fonction de routage."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "hygiène du graphe"
+                ]
+              }
+            },
+            {
+              "id": "LGA402",
+              "name": "Nœud inaccessible",
+              "shortDescription": {
+                "text": "Nœud inaccessible"
+              },
+              "fullDescription": {
+                "text": "Un nœud déclaré mais jamais atteint est du code mort, ou le signe d'une arête oubliée."
+              },
+              "help": {
+                "text": "Aucun chemin ne mène de START à ce nœud.\nCorrection : Relier le nœud ou le supprimer."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "hygiène du graphe"
+                ]
+              }
+            },
+            {
+              "id": "LGA405",
+              "name": "Graphe cyclique sans recursion_limit",
+              "shortDescription": {
+                "text": "Graphe cyclique sans recursion_limit"
+              },
+              "fullDescription": {
+                "text": "La limite par défaut de LangGraph s'applique en silence. Une valeur explicite, choisie pour le cas d'usage, documente le budget de l'agent et évite une erreur tardive et coûteuse."
+              },
+              "help": {
+                "text": "Le graphe contient une boucle et aucune `recursion_limit` explicite n'est configurée.\nCorrection : Passer `config={\"recursion_limit\": N}` à l'invocation ou via `.with_config(recursion_limit=N)`."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "hygiène du graphe"
+                ]
+              }
+            },
+            {
+              "id": "LGA501",
+              "name": "Dépendance LangChain/LangGraph vulnérable",
+              "shortDescription": {
+                "text": "Dépendance LangChain/LangGraph vulnérable"
+              },
+              "fullDescription": {
+                "text": "lgaudit lance `pip-audit` sur les versions de `langchain*`/`langgraph*` trouvées dans le lockfile ou les fichiers de dépendances. Un avis de gravité critique ferme la porte. Si `pip-audit` n'est pas disponible ou ne peut pas joindre sa base, le constat est « non vérifié » : jamais un faux vert."
+              },
+              "help": {
+                "text": "Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.\nCorrection : Mettre à jour vers une version corrigée (`fix_versions` du constat)."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "dépendances"
+                ]
+              }
+            },
+            {
+              "id": "LGA602",
+              "name": "Évaluations absentes de la CI",
+              "shortDescription": {
+                "text": "Évaluations absentes de la CI"
+              },
+              "fullDescription": {
+                "text": "Des évaluations lancées seulement à la main finissent par ne plus l'être. lgaudit cherche leur mention dans les fichiers de CI (GitHub Actions, GitLab CI…) ou dans une cible `make` appelée par la CI."
+              },
+              "help": {
+                "text": "Des évaluations existent mais aucune CI ne les lance.\nCorrection : Lancer les évaluations dans la CI, au moins une version rapide et gratuite (modèle simulé ou cassette)."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "présence"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "LGA201",
+          "level": "error",
+          "message": {
+            "text": "Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl.py"
+                },
+                "region": {
+                  "startLine": 199
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA201",
+          "level": "error",
+          "message": {
+            "text": "Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl_memory.py"
+                },
+                "region": {
+                  "startLine": 269
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA201",
+          "level": "error",
+          "message": {
+            "text": "Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl_memory_gmail.py"
+                },
+                "region": {
+                  "startLine": 270
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA301",
+          "level": "error",
+          "message": {
+            "text": "La clé d'état « email » (JobKickoff) ressemble à une donnée personnelle et elle est copiée dans chaque point de reprise, sans purge détectée."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/cron.py"
+                },
+                "region": {
+                  "startLine": 12
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA301",
+          "level": "error",
+          "message": {
+            "text": "La clé d'état « email_input » (State) ressemble à une donnée personnelle et elle est copiée dans chaque point de reprise, sans purge détectée."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/schemas.py"
+                },
+                "region": {
+                  "startLine": 23
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA302",
+          "level": "error",
+          "message": {
+            "text": "LangGraph Platform conserve les points de reprise de 6 graphe(s) déployé(s) dans Postgres, et langgraph.json ne configure pas `checkpointer.ttl` (aucune autre purge trouvée)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "langgraph.json"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA501",
+          "level": "error",
+          "message": {
+            "text": "langchain-core 0.3.63 : 6 avis de sécurité (PYSEC-2026-1518 (high), PYSEC-2026-373 (critical), PYSEC-2026-2562 (low), PYSEC-2026-2563 (moderate), PYSEC-2026-2564 (high), PYSEC-2026-2193 (high)) ; version qui les corrige tous : 1.3.3."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "uv.lock"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA203",
+          "level": "warning",
+          "message": {
+            "text": "Le nœud « ingest_emails » a un effet de bord (`client.runs.delete`, ecriture) sans clé d'idempotence visible."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/cron.py"
+                },
+                "region": {
+                  "startLine": 53
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA203",
+          "level": "warning",
+          "message": {
+            "text": "Le nœud « environment » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant.py"
+                },
+                "region": {
+                  "startLine": 55
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA203",
+          "level": "warning",
+          "message": {
+            "text": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl.py"
+                },
+                "region": {
+                  "startLine": 199
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA203",
+          "level": "warning",
+          "message": {
+            "text": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl_memory.py"
+                },
+                "region": {
+                  "startLine": 269
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA203",
+          "level": "warning",
+          "message": {
+            "text": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl_memory_gmail.py"
+                },
+                "region": {
+                  "startLine": 270
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA203",
+          "level": "warning",
+          "message": {
+            "text": "Le nœud « mark_as_read_node » a un effet de bord (`service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute`, ecriture) sans clé d'idempotence visible."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl_memory_gmail.py"
+                },
+                "region": {
+                  "startLine": 475
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA204",
+          "level": "warning",
+          "message": {
+            "text": "Le nœud « ingest_emails » déclenche `client.runs.delete` (ecriture) sans nœud d'approbation humaine sur tous les chemins qui y mènent."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/cron.py"
+                },
+                "region": {
+                  "startLine": 53
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA204",
+          "level": "warning",
+          "message": {
+            "text": "Le nœud « environment » déclenche `tool.invoke` (outil) sans nœud d'approbation humaine sur tous les chemins qui y mènent."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant.py"
+                },
+                "region": {
+                  "startLine": 55
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA204",
+          "level": "warning",
+          "message": {
+            "text": "Le nœud « mark_as_read_node » déclenche `service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute` (ecriture) sans nœud d'approbation humaine sur tous les chemins qui y mènent."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl_memory_gmail.py"
+                },
+                "region": {
+                  "startLine": 475
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA303",
+          "level": "warning",
+          "message": {
+            "text": "Des traces sont activées ou prévues (LANGSMITH_TRACING, LANGSMITH_API_KEY, LANGCHAIN_TRACING_V2) sans masquage des entrées et sorties."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".env.example"
+                },
+                "region": {
+                  "startLine": 2
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA401",
+          "level": "warning",
+          "message": {
+            "text": "Boucle environment ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant.py"
+                },
+                "region": {
+                  "startLine": 49
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA401",
+          "level": "warning",
+          "message": {
+            "text": "Boucle interrupt_handler ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl.py"
+                },
+                "region": {
+                  "startLine": 179
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA401",
+          "level": "warning",
+          "message": {
+            "text": "Boucle interrupt_handler ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl_memory.py"
+                },
+                "region": {
+                  "startLine": 249
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA401",
+          "level": "warning",
+          "message": {
+            "text": "Boucle interrupt_handler ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl_memory_gmail.py"
+                },
+                "region": {
+                  "startLine": 250
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA402",
+          "level": "warning",
+          "message": {
+            "text": "Le nœud « mark_as_read_node » n'est accessible depuis START par aucun chemin."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl_memory_gmail.py"
+                },
+                "region": {
+                  "startLine": 472
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA405",
+          "level": "warning",
+          "message": {
+            "text": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant.py"
+                },
+                "region": {
+                  "startLine": 92
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA405",
+          "level": "warning",
+          "message": {
+            "text": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl.py"
+                },
+                "region": {
+                  "startLine": 379
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA405",
+          "level": "warning",
+          "message": {
+            "text": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl_memory.py"
+                },
+                "region": {
+                  "startLine": 490
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA405",
+          "level": "warning",
+          "message": {
+            "text": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/email_assistant/email_assistant_hitl_memory_gmail.py"
+                },
+                "region": {
+                  "startLine": 498
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA501",
+          "level": "warning",
+          "message": {
+            "text": "langchain 0.3.25 : 2 avis de sécurité (PYSEC-2026-2192 (moderate), PYSEC-2026-2555 (high)) ; version qui les corrige tous : 1.3.9."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "uv.lock"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA501",
+          "level": "warning",
+          "message": {
+            "text": "langchain-openai 0.3.19 : 1 avis de sécurité (PYSEC-2026-76 (low)) ; version qui les corrige tous : 1.1.14."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "uv.lock"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA501",
+          "level": "warning",
+          "message": {
+            "text": "langchain-text-splitters 0.3.8 : 2 avis de sécurité (PYSEC-2026-1520 (high), PYSEC-2026-77 (moderate)) ; version qui les corrige tous : 1.1.2."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "uv.lock"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA501",
+          "level": "warning",
+          "message": {
+            "text": "langgraph 0.4.8 : 1 avis de sécurité (PYSEC-2026-83 (moderate)) ; version qui les corrige tous : 1.0.10."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "uv.lock"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA501",
+          "level": "warning",
+          "message": {
+            "text": "langgraph-api 0.2.40 : 3 avis de sécurité (PYSEC-2026-3858 (moderate), PYSEC-2026-3857 (moderate), CVE-2026-118668 (high)) ; version qui les corrige tous : 0.15.0."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "uv.lock"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA501",
+          "level": "warning",
+          "message": {
+            "text": "langgraph-checkpoint 2.0.26 : 3 avis de sécurité (PYSEC-2026-1527 (high), PYSEC-2026-2574 (moderate), PYSEC-2026-2573 (moderate)) ; version qui les corrige tous : 4.1.1."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "uv.lock"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA501",
+          "level": "warning",
+          "message": {
+            "text": "langgraph-sdk 0.1.70 : 3 avis de sécurité (PYSEC-2026-2194 (moderate), PYSEC-2026-2575 (moderate), PYSEC-2026-4240 (high)) ; version qui les corrige tous : 0.4.4."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "uv.lock"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "LGA602",
+          "level": "warning",
+          "message": {
+            "text": "Évaluations trouvées (src/email_assistant/eval, src/email_assistant/eval/evaluate_triage.py) mais aucun fichier de CI (.github/workflows/claude-code-review.yml, .github/workflows/claude.yml) ne les lance."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/claude-code-review.yml"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1590 @@
+{
+  "outil": "lgaudit",
+  "version": "0.1.0",
+  "schema": 1,
+  "mode": "audit",
+  "projet": "agents-from-scratch",
+  "revision": "603fc7a",
+  "base": null,
+  "date": "2026-12-14 23:48 CET",
+  "porte": "fermee",
+  "resume": {
+    "bloquants": 7,
+    "avertissements": 27,
+    "derogations": 0
+  },
+  "constats": [
+    {
+      "code": "LGA201",
+      "titre": "Effet de bord avant interrupt()",
+      "famille": "rejeu",
+      "gravite": "bloquant",
+      "bloque": true,
+      "message": "Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl.py",
+        "ligne": 199,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le rendre idempotent avec une clé enregistrée dans l'état.",
+      "explication": "À la reprise, le nœud repart du début : cet effet de bord sera répété.",
+      "derogation": null,
+      "details": {
+        "appels": [
+          "tool.invoke",
+          "tool.invoke",
+          "tool.invoke",
+          "tool.invoke"
+        ],
+        "lignes": [
+          199,
+          255,
+          284,
+          294
+        ],
+        "categorie": "outil"
+      }
+    },
+    {
+      "code": "LGA201",
+      "titre": "Effet de bord avant interrupt()",
+      "famille": "rejeu",
+      "gravite": "bloquant",
+      "bloque": true,
+      "message": "Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
+        "ligne": 269,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le rendre idempotent avec une clé enregistrée dans l'état.",
+      "explication": "À la reprise, le nœud repart du début : cet effet de bord sera répété.",
+      "derogation": null,
+      "details": {
+        "appels": [
+          "tool.invoke",
+          "tool.invoke",
+          "tool.invoke",
+          "tool.invoke"
+        ],
+        "lignes": [
+          269,
+          325,
+          355,
+          370
+        ],
+        "categorie": "outil"
+      }
+    },
+    {
+      "code": "LGA201",
+      "titre": "Effet de bord avant interrupt()",
+      "famille": "rejeu",
+      "gravite": "bloquant",
+      "bloque": true,
+      "message": "Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
+        "ligne": 270,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le rendre idempotent avec une clé enregistrée dans l'état.",
+      "explication": "À la reprise, le nœud repart du début : cet effet de bord sera répété.",
+      "derogation": null,
+      "details": {
+        "appels": [
+          "tool.invoke",
+          "tool.invoke",
+          "tool.invoke",
+          "tool.invoke"
+        ],
+        "lignes": [
+          270,
+          326,
+          356,
+          371
+        ],
+        "categorie": "outil"
+      }
+    },
+    {
+      "code": "LGA301",
+      "titre": "Donnée personnelle persistée sans purge",
+      "famille": "données personnelles",
+      "gravite": "bloquant",
+      "bloque": true,
+      "message": "La clé d'état « email » (JobKickoff) ressemble à une donnée personnelle et elle est copiée dans chaque point de reprise, sans purge détectée.",
+      "endroit": {
+        "fichier": "src/email_assistant/cron.py",
+        "ligne": 12,
+        "noeud": "",
+        "cle": "email",
+        "graphe": "graph"
+      },
+      "correction": "Ne garder dans l'état que des identifiants ou des agrégats, et configurer une purge (TTL du checkpointer, suppression des fils terminés, `delete_thread`).",
+      "explication": "Cette clé d'état porte une donnée personnelle et le checkpointer la conserve sans limite de durée.",
+      "derogation": null,
+      "details": {}
+    },
+    {
+      "code": "LGA301",
+      "titre": "Donnée personnelle persistée sans purge",
+      "famille": "données personnelles",
+      "gravite": "bloquant",
+      "bloque": true,
+      "message": "La clé d'état « email_input » (State) ressemble à une donnée personnelle et elle est copiée dans chaque point de reprise, sans purge détectée.",
+      "endroit": {
+        "fichier": "src/email_assistant/schemas.py",
+        "ligne": 23,
+        "noeud": "",
+        "cle": "email_input",
+        "graphe": "overall_workflow"
+      },
+      "correction": "Ne garder dans l'état que des identifiants ou des agrégats, et configurer une purge (TTL du checkpointer, suppression des fils terminés, `delete_thread`).",
+      "explication": "Cette clé d'état porte une donnée personnelle et le checkpointer la conserve sans limite de durée.",
+      "derogation": null,
+      "details": {}
+    },
+    {
+      "code": "LGA302",
+      "titre": "Checkpointer persistant sans rétention",
+      "famille": "données personnelles",
+      "gravite": "bloquant",
+      "bloque": true,
+      "message": "LangGraph Platform conserve les points de reprise de 6 graphe(s) déployé(s) dans Postgres, et langgraph.json ne configure pas `checkpointer.ttl` (aucune autre purge trouvée).",
+      "endroit": {
+        "fichier": "langgraph.json",
+        "ligne": 0,
+        "noeud": "",
+        "cle": "",
+        "graphe": ""
+      },
+      "correction": "Configurer une rétention : TTL du checkpointer (LangGraph Platform : `checkpointer.ttl` dans langgraph.json), tâche planifiée qui supprime les fils terminés (`delete_thread`), ou les deux.",
+      "explication": "Les points de reprise sont stockés durablement sans politique de purge détectée.",
+      "derogation": null,
+      "details": {
+        "graphes": [
+          "graph",
+          "overall_workflow",
+          "overall_workflow",
+          "overall_workflow",
+          "overall_workflow",
+          "workflow"
+        ]
+      }
+    },
+    {
+      "code": "LGA501",
+      "titre": "Dépendance LangChain/LangGraph vulnérable",
+      "famille": "dépendances",
+      "gravite": "bloquant",
+      "bloque": true,
+      "message": "langchain-core 0.3.63 : 6 avis de sécurité (PYSEC-2026-1518 (high), PYSEC-2026-373 (critical), PYSEC-2026-2562 (low), PYSEC-2026-2563 (moderate), PYSEC-2026-2564 (high), PYSEC-2026-2193 (high)) ; version qui les corrige tous : 1.3.3.",
+      "endroit": {
+        "fichier": "uv.lock",
+        "ligne": 0,
+        "noeud": "",
+        "cle": "",
+        "graphe": ""
+      },
+      "correction": "Mettre à jour vers une version corrigée (`fix_versions` du constat).",
+      "explication": "Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.",
+      "derogation": null,
+      "details": {
+        "paquet": "langchain-core",
+        "version": "0.3.63",
+        "avis": [
+          {
+            "id": "PYSEC-2026-1518",
+            "alias": [
+              "GHSA-6qv9-48xg-fc7f",
+              "CVE-2025-65106"
+            ],
+            "gravite": "HIGH",
+            "corrige_dans": [
+              "0.3.80",
+              "1.0.7"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-373",
+            "alias": [
+              "GHSA-c67j-w6g6-q2cm",
+              "CVE-2025-68664"
+            ],
+            "gravite": "CRITICAL",
+            "corrige_dans": [
+              "0.3.81",
+              "1.2.5"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-2562",
+            "alias": [
+              "CVE-2026-26013",
+              "GHSA-2g6r-c272-w58r"
+            ],
+            "gravite": "LOW",
+            "corrige_dans": [
+              "1.2.11"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-2563",
+            "alias": [
+              "GHSA-926x-3r5x-gfhw",
+              "CVE-2026-40087"
+            ],
+            "gravite": "MODERATE",
+            "corrige_dans": [
+              "0.3.84",
+              "1.2.28"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-2564",
+            "alias": [
+              "CVE-2026-44843",
+              "GHSA-pjwx-r37v-7724"
+            ],
+            "gravite": "HIGH",
+            "corrige_dans": [
+              "0.3.85",
+              "1.3.3"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-2193",
+            "alias": [
+              "CVE-2026-34070",
+              "GHSA-qh6h-p6c9-ff54"
+            ],
+            "gravite": "HIGH",
+            "corrige_dans": [
+              "1.2.22"
+            ]
+          }
+        ],
+        "gravite_max": "CRITICAL",
+        "verifie": true
+      }
+    },
+    {
+      "code": "LGA203",
+      "titre": "Effet de bord sans clé d'idempotence",
+      "famille": "rejeu",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le nœud « ingest_emails » a un effet de bord (`client.runs.delete`, ecriture) sans clé d'idempotence visible.",
+      "endroit": {
+        "fichier": "src/email_assistant/cron.py",
+        "ligne": 53,
+        "noeud": "ingest_emails",
+        "cle": "",
+        "graphe": "graph"
+      },
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
+      "derogation": null,
+      "details": {
+        "appel": "client.runs.delete",
+        "categorie": "ecriture"
+      }
+    },
+    {
+      "code": "LGA203",
+      "titre": "Effet de bord sans clé d'idempotence",
+      "famille": "rejeu",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le nœud « environment » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant.py",
+        "ligne": 55,
+        "noeud": "environment",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
+      "derogation": null,
+      "details": {
+        "appel": "tool.invoke",
+        "categorie": "outil"
+      }
+    },
+    {
+      "code": "LGA203",
+      "titre": "Effet de bord sans clé d'idempotence",
+      "famille": "rejeu",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl.py",
+        "ligne": 199,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
+      "derogation": null,
+      "details": {
+        "appel": "tool.invoke",
+        "categorie": "outil"
+      }
+    },
+    {
+      "code": "LGA203",
+      "titre": "Effet de bord sans clé d'idempotence",
+      "famille": "rejeu",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
+        "ligne": 269,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
+      "derogation": null,
+      "details": {
+        "appel": "tool.invoke",
+        "categorie": "outil"
+      }
+    },
+    {
+      "code": "LGA203",
+      "titre": "Effet de bord sans clé d'idempotence",
+      "famille": "rejeu",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
+        "ligne": 270,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
+      "derogation": null,
+      "details": {
+        "appel": "tool.invoke",
+        "categorie": "outil"
+      }
+    },
+    {
+      "code": "LGA203",
+      "titre": "Effet de bord sans clé d'idempotence",
+      "famille": "rejeu",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le nœud « mark_as_read_node » a un effet de bord (`service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute`, ecriture) sans clé d'idempotence visible.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
+        "ligne": 475,
+        "noeud": "mark_as_read_node",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
+      "derogation": null,
+      "details": {
+        "appel": "service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute",
+        "categorie": "ecriture"
+      }
+    },
+    {
+      "code": "LGA204",
+      "titre": "Effet de bord sensible sans approbation humaine",
+      "famille": "rejeu",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le nœud « ingest_emails » déclenche `client.runs.delete` (ecriture) sans nœud d'approbation humaine sur tous les chemins qui y mènent.",
+      "endroit": {
+        "fichier": "src/email_assistant/cron.py",
+        "ligne": 53,
+        "noeud": "ingest_emails",
+        "cle": "",
+        "graphe": "graph"
+      },
+      "correction": "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible.",
+      "explication": "Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.",
+      "derogation": null,
+      "details": {
+        "appel": "client.runs.delete",
+        "categorie": "ecriture"
+      }
+    },
+    {
+      "code": "LGA204",
+      "titre": "Effet de bord sensible sans approbation humaine",
+      "famille": "rejeu",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le nœud « environment » déclenche `tool.invoke` (outil) sans nœud d'approbation humaine sur tous les chemins qui y mènent.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant.py",
+        "ligne": 55,
+        "noeud": "environment",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible.",
+      "explication": "Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.",
+      "derogation": null,
+      "details": {
+        "appel": "tool.invoke",
+        "categorie": "outil"
+      }
+    },
+    {
+      "code": "LGA204",
+      "titre": "Effet de bord sensible sans approbation humaine",
+      "famille": "rejeu",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le nœud « mark_as_read_node » déclenche `service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute` (ecriture) sans nœud d'approbation humaine sur tous les chemins qui y mènent.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
+        "ligne": 475,
+        "noeud": "mark_as_read_node",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible.",
+      "explication": "Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.",
+      "derogation": null,
+      "details": {
+        "appel": "service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute",
+        "categorie": "ecriture"
+      }
+    },
+    {
+      "code": "LGA303",
+      "titre": "Traces sans masquage",
+      "famille": "données personnelles",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Des traces sont activées ou prévues (LANGSMITH_TRACING, LANGSMITH_API_KEY, LANGCHAIN_TRACING_V2) sans masquage des entrées et sorties.",
+      "endroit": {
+        "fichier": ".env.example",
+        "ligne": 2,
+        "noeud": "",
+        "cle": "",
+        "graphe": ""
+      },
+      "correction": "Activer le masquage (`LANGSMITH_HIDE_INPUTS` / `LANGSMITH_HIDE_OUTPUTS`, anonymiseur, `mask=` de Langfuse) ou n'envoyer que des métadonnées.",
+      "explication": "Les traces envoient le contenu des entrées et sorties sans masquage.",
+      "derogation": null,
+      "details": {
+        "indices": [
+          ".env.example:2 (LANGSMITH_TRACING)",
+          ".env.example:3 (LANGSMITH_API_KEY)",
+          "tests/run_all_tests.py:58 (LANGCHAIN_TRACING_V2)"
+        ]
+      }
+    },
+    {
+      "code": "LGA401",
+      "titre": "Cycle sans compteur ni garde",
+      "famille": "hygiène du graphe",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Boucle environment ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant.py",
+        "ligne": 49,
+        "noeud": "environment",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Ajouter un compteur dans l'état (`tentatives`) et une comparaison dans la fonction de routage.",
+      "explication": "Une boucle du graphe ne montre aucun compteur ni condition d'arrêt chiffrée.",
+      "derogation": null,
+      "details": {
+        "noeuds": [
+          "environment",
+          "llm_call"
+        ]
+      }
+    },
+    {
+      "code": "LGA401",
+      "titre": "Cycle sans compteur ni garde",
+      "famille": "hygiène du graphe",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Boucle interrupt_handler ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl.py",
+        "ligne": 179,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Ajouter un compteur dans l'état (`tentatives`) et une comparaison dans la fonction de routage.",
+      "explication": "Une boucle du graphe ne montre aucun compteur ni condition d'arrêt chiffrée.",
+      "derogation": null,
+      "details": {
+        "noeuds": [
+          "interrupt_handler",
+          "llm_call"
+        ]
+      }
+    },
+    {
+      "code": "LGA401",
+      "titre": "Cycle sans compteur ni garde",
+      "famille": "hygiène du graphe",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Boucle interrupt_handler ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
+        "ligne": 249,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Ajouter un compteur dans l'état (`tentatives`) et une comparaison dans la fonction de routage.",
+      "explication": "Une boucle du graphe ne montre aucun compteur ni condition d'arrêt chiffrée.",
+      "derogation": null,
+      "details": {
+        "noeuds": [
+          "interrupt_handler",
+          "llm_call"
+        ]
+      }
+    },
+    {
+      "code": "LGA401",
+      "titre": "Cycle sans compteur ni garde",
+      "famille": "hygiène du graphe",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Boucle interrupt_handler ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
+        "ligne": 250,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Ajouter un compteur dans l'état (`tentatives`) et une comparaison dans la fonction de routage.",
+      "explication": "Une boucle du graphe ne montre aucun compteur ni condition d'arrêt chiffrée.",
+      "derogation": null,
+      "details": {
+        "noeuds": [
+          "interrupt_handler",
+          "llm_call"
+        ]
+      }
+    },
+    {
+      "code": "LGA402",
+      "titre": "Nœud inaccessible",
+      "famille": "hygiène du graphe",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le nœud « mark_as_read_node » n'est accessible depuis START par aucun chemin.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
+        "ligne": 472,
+        "noeud": "mark_as_read_node",
+        "cle": "",
+        "graphe": "overall_workflow"
+      },
+      "correction": "Relier le nœud ou le supprimer.",
+      "explication": "Aucun chemin ne mène de START à ce nœud.",
+      "derogation": null,
+      "details": {}
+    },
+    {
+      "code": "LGA405",
+      "titre": "Graphe cyclique sans recursion_limit",
+      "famille": "hygiène du graphe",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant.py",
+        "ligne": 92,
+        "noeud": "",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Passer `config={\"recursion_limit\": N}` à l'invocation ou via `.with_config(recursion_limit=N)`.",
+      "explication": "Le graphe contient une boucle et aucune `recursion_limit` explicite n'est configurée.",
+      "derogation": null,
+      "details": {}
+    },
+    {
+      "code": "LGA405",
+      "titre": "Graphe cyclique sans recursion_limit",
+      "famille": "hygiène du graphe",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl.py",
+        "ligne": 379,
+        "noeud": "",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Passer `config={\"recursion_limit\": N}` à l'invocation ou via `.with_config(recursion_limit=N)`.",
+      "explication": "Le graphe contient une boucle et aucune `recursion_limit` explicite n'est configurée.",
+      "derogation": null,
+      "details": {}
+    },
+    {
+      "code": "LGA405",
+      "titre": "Graphe cyclique sans recursion_limit",
+      "famille": "hygiène du graphe",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
+        "ligne": 490,
+        "noeud": "",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Passer `config={\"recursion_limit\": N}` à l'invocation ou via `.with_config(recursion_limit=N)`.",
+      "explication": "Le graphe contient une boucle et aucune `recursion_limit` explicite n'est configurée.",
+      "derogation": null,
+      "details": {}
+    },
+    {
+      "code": "LGA405",
+      "titre": "Graphe cyclique sans recursion_limit",
+      "famille": "hygiène du graphe",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
+        "ligne": 498,
+        "noeud": "",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Passer `config={\"recursion_limit\": N}` à l'invocation ou via `.with_config(recursion_limit=N)`.",
+      "explication": "Le graphe contient une boucle et aucune `recursion_limit` explicite n'est configurée.",
+      "derogation": null,
+      "details": {}
+    },
+    {
+      "code": "LGA501",
+      "titre": "Dépendance LangChain/LangGraph vulnérable",
+      "famille": "dépendances",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "langchain 0.3.25 : 2 avis de sécurité (PYSEC-2026-2192 (moderate), PYSEC-2026-2555 (high)) ; version qui les corrige tous : 1.3.9.",
+      "endroit": {
+        "fichier": "uv.lock",
+        "ligne": 0,
+        "noeud": "",
+        "cle": "",
+        "graphe": ""
+      },
+      "correction": "Mettre à jour vers une version corrigée (`fix_versions` du constat).",
+      "explication": "Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.",
+      "derogation": null,
+      "details": {
+        "paquet": "langchain",
+        "version": "0.3.25",
+        "avis": [
+          {
+            "id": "PYSEC-2026-2192",
+            "alias": [
+              "CVE-2026-55443",
+              "GHSA-gr75-jv2w-4656",
+              "PYSEC-2026-2556"
+            ],
+            "gravite": "MODERATE",
+            "corrige_dans": [
+              "1.3.9"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-2555",
+            "alias": [
+              "GHSA-3644-q5cj-c5c7",
+              "CVE-2026-45134"
+            ],
+            "gravite": "HIGH",
+            "corrige_dans": [
+              "0.3.30"
+            ]
+          }
+        ],
+        "gravite_max": "HIGH",
+        "verifie": true
+      }
+    },
+    {
+      "code": "LGA501",
+      "titre": "Dépendance LangChain/LangGraph vulnérable",
+      "famille": "dépendances",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "langchain-openai 0.3.19 : 1 avis de sécurité (PYSEC-2026-76 (low)) ; version qui les corrige tous : 1.1.14.",
+      "endroit": {
+        "fichier": "uv.lock",
+        "ligne": 0,
+        "noeud": "",
+        "cle": "",
+        "graphe": ""
+      },
+      "correction": "Mettre à jour vers une version corrigée (`fix_versions` du constat).",
+      "explication": "Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.",
+      "derogation": null,
+      "details": {
+        "paquet": "langchain-openai",
+        "version": "0.3.19",
+        "avis": [
+          {
+            "id": "PYSEC-2026-76",
+            "alias": [
+              "GHSA-r7w7-9xr2-qq2r",
+              "CVE-2026-41488"
+            ],
+            "gravite": "LOW",
+            "corrige_dans": [
+              "1.1.14"
+            ]
+          }
+        ],
+        "gravite_max": "LOW",
+        "verifie": true
+      }
+    },
+    {
+      "code": "LGA501",
+      "titre": "Dépendance LangChain/LangGraph vulnérable",
+      "famille": "dépendances",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "langchain-text-splitters 0.3.8 : 2 avis de sécurité (PYSEC-2026-1520 (high), PYSEC-2026-77 (moderate)) ; version qui les corrige tous : 1.1.2.",
+      "endroit": {
+        "fichier": "uv.lock",
+        "ligne": 0,
+        "noeud": "",
+        "cle": "",
+        "graphe": ""
+      },
+      "correction": "Mettre à jour vers une version corrigée (`fix_versions` du constat).",
+      "explication": "Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.",
+      "derogation": null,
+      "details": {
+        "paquet": "langchain-text-splitters",
+        "version": "0.3.8",
+        "avis": [
+          {
+            "id": "PYSEC-2026-1520",
+            "alias": [
+              "CVE-2025-6985",
+              "GHSA-m42m-m8cr-8m58"
+            ],
+            "gravite": "HIGH",
+            "corrige_dans": [
+              "0.3.9"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-77",
+            "alias": [
+              "GHSA-fv5p-p927-qmxr",
+              "CVE-2026-41481"
+            ],
+            "gravite": "MODERATE",
+            "corrige_dans": [
+              "1.1.2"
+            ]
+          }
+        ],
+        "gravite_max": "HIGH",
+        "verifie": true
+      }
+    },
+    {
+      "code": "LGA501",
+      "titre": "Dépendance LangChain/LangGraph vulnérable",
+      "famille": "dépendances",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "langgraph 0.4.8 : 1 avis de sécurité (PYSEC-2026-83 (moderate)) ; version qui les corrige tous : 1.0.10.",
+      "endroit": {
+        "fichier": "uv.lock",
+        "ligne": 0,
+        "noeud": "",
+        "cle": "",
+        "graphe": ""
+      },
+      "correction": "Mettre à jour vers une version corrigée (`fix_versions` du constat).",
+      "explication": "Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.",
+      "derogation": null,
+      "details": {
+        "paquet": "langgraph",
+        "version": "0.4.8",
+        "avis": [
+          {
+            "id": "PYSEC-2026-83",
+            "alias": [
+              "GHSA-g48c-2wqr-h844",
+              "CVE-2026-28277"
+            ],
+            "gravite": "MODERATE",
+            "corrige_dans": [
+              "1.0.10"
+            ]
+          }
+        ],
+        "gravite_max": "MODERATE",
+        "verifie": true
+      }
+    },
+    {
+      "code": "LGA501",
+      "titre": "Dépendance LangChain/LangGraph vulnérable",
+      "famille": "dépendances",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "langgraph-api 0.2.40 : 3 avis de sécurité (PYSEC-2026-3858 (moderate), PYSEC-2026-3857 (moderate), CVE-2026-118668 (high)) ; version qui les corrige tous : 0.15.0.",
+      "endroit": {
+        "fichier": "uv.lock",
+        "ligne": 0,
+        "noeud": "",
+        "cle": "",
+        "graphe": ""
+      },
+      "correction": "Mettre à jour vers une version corrigée (`fix_versions` du constat).",
+      "explication": "Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.",
+      "derogation": null,
+      "details": {
+        "paquet": "langgraph-api",
+        "version": "0.2.40",
+        "avis": [
+          {
+            "id": "PYSEC-2026-3858",
+            "alias": [
+              "CVE-2026-55236",
+              "GHSA-jfj5-wrj9-63x4"
+            ],
+            "gravite": "MODERATE",
+            "corrige_dans": [
+              "0.10.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-3857",
+            "alias": [
+              "CVE-2026-55235",
+              "GHSA-2c9q-c2q9-qgqv"
+            ],
+            "gravite": "MODERATE",
+            "corrige_dans": [
+              "0.10.0"
+            ]
+          },
+          {
+            "id": "CVE-2026-118668",
+            "alias": [
+              "GHSA-4hm6-w6qq-w73v"
+            ],
+            "gravite": "HIGH",
+            "corrige_dans": [
+              "0.15.0"
+            ]
+          }
+        ],
+        "gravite_max": "HIGH",
+        "verifie": true
+      }
+    },
+    {
+      "code": "LGA501",
+      "titre": "Dépendance LangChain/LangGraph vulnérable",
+      "famille": "dépendances",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "langgraph-checkpoint 2.0.26 : 3 avis de sécurité (PYSEC-2026-1527 (high), PYSEC-2026-2574 (moderate), PYSEC-2026-2573 (moderate)) ; version qui les corrige tous : 4.1.1.",
+      "endroit": {
+        "fichier": "uv.lock",
+        "ligne": 0,
+        "noeud": "",
+        "cle": "",
+        "graphe": ""
+      },
+      "correction": "Mettre à jour vers une version corrigée (`fix_versions` du constat).",
+      "explication": "Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.",
+      "derogation": null,
+      "details": {
+        "paquet": "langgraph-checkpoint",
+        "version": "2.0.26",
+        "avis": [
+          {
+            "id": "PYSEC-2026-1527",
+            "alias": [
+              "CVE-2025-64439",
+              "GHSA-wwqv-p2pp-99h5"
+            ],
+            "gravite": "HIGH",
+            "corrige_dans": [
+              "3.0.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-2574",
+            "alias": [
+              "GHSA-mhr3-j7m5-c7c9",
+              "CVE-2026-27794"
+            ],
+            "gravite": "MODERATE",
+            "corrige_dans": [
+              "4.0.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-2573",
+            "alias": [
+              "CVE-2026-48775",
+              "GHSA-fjqc-hq36-qh5p"
+            ],
+            "gravite": "MODERATE",
+            "corrige_dans": [
+              "4.1.1"
+            ]
+          }
+        ],
+        "gravite_max": "HIGH",
+        "verifie": true
+      }
+    },
+    {
+      "code": "LGA501",
+      "titre": "Dépendance LangChain/LangGraph vulnérable",
+      "famille": "dépendances",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "langgraph-sdk 0.1.70 : 3 avis de sécurité (PYSEC-2026-2194 (moderate), PYSEC-2026-2575 (moderate), PYSEC-2026-4240 (high)) ; version qui les corrige tous : 0.4.4.",
+      "endroit": {
+        "fichier": "uv.lock",
+        "ligne": 0,
+        "noeud": "",
+        "cle": "",
+        "graphe": ""
+      },
+      "correction": "Mettre à jour vers une version corrigée (`fix_versions` du constat).",
+      "explication": "Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.",
+      "derogation": null,
+      "details": {
+        "paquet": "langgraph-sdk",
+        "version": "0.1.70",
+        "avis": [
+          {
+            "id": "PYSEC-2026-2194",
+            "alias": [
+              "GHSA-w39p-vh2g-g8g5",
+              "PYSEC-2026-2575",
+              "CVE-2026-48776"
+            ],
+            "gravite": "MODERATE",
+            "corrige_dans": [
+              "0.3.15"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-2575",
+            "alias": [
+              "CVE-2026-48776",
+              "GHSA-w39p-vh2g-g8g5"
+            ],
+            "gravite": "MODERATE",
+            "corrige_dans": [
+              "0.3.15"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-4240",
+            "alias": [
+              "GHSA-fvww-7h3r-vfhp",
+              "CVE-2026-104873"
+            ],
+            "gravite": "HIGH",
+            "corrige_dans": [
+              "0.4.4"
+            ]
+          }
+        ],
+        "gravite_max": "HIGH",
+        "verifie": true
+      }
+    },
+    {
+      "code": "LGA602",
+      "titre": "Évaluations absentes de la CI",
+      "famille": "présence",
+      "gravite": "avertissement",
+      "bloque": false,
+      "message": "Évaluations trouvées (src/email_assistant/eval, src/email_assistant/eval/evaluate_triage.py) mais aucun fichier de CI (.github/workflows/claude-code-review.yml, .github/workflows/claude.yml) ne les lance.",
+      "endroit": {
+        "fichier": ".github/workflows/claude-code-review.yml",
+        "ligne": 0,
+        "noeud": "",
+        "cle": "",
+        "graphe": ""
+      },
+      "correction": "Lancer les évaluations dans la CI, au moins une version rapide et gratuite (modèle simulé ou cassette).",
+      "explication": "Des évaluations existent mais aucune CI ne les lance.",
+      "derogation": null,
+      "details": {}
+    }
+  ],
+  "graphes": [
+    {
+      "nom": "graph",
+      "ident": "src/email_assistant/cron.py::<module>::graph",
+      "fichier": "src/email_assistant/cron.py",
+      "ligne": 65,
+      "etat": {
+        "nom": "JobKickoff",
+        "genre": "dataclass",
+        "inconnu": false,
+        "cles": {
+          "email": {
+            "type": "str",
+            "reducteur": "",
+            "obligatoire": true
+          },
+          "minutes_since": {
+            "type": "int",
+            "reducteur": "",
+            "obligatoire": false
+          },
+          "graph_name": {
+            "type": "str",
+            "reducteur": "",
+            "obligatoire": false
+          },
+          "url": {
+            "type": "str",
+            "reducteur": "",
+            "obligatoire": false
+          },
+          "include_read": {
+            "type": "bool",
+            "reducteur": "",
+            "obligatoire": false
+          },
+          "rerun": {
+            "type": "bool",
+            "reducteur": "",
+            "obligatoire": false
+          },
+          "early": {
+            "type": "bool",
+            "reducteur": "",
+            "obligatoire": false
+          },
+          "skip_filters": {
+            "type": "bool",
+            "reducteur": "",
+            "obligatoire": false
+          }
+        }
+      },
+      "noeuds": [
+        "ingest_emails"
+      ],
+      "interruptions": [],
+      "aretes": [
+        [
+          "__start__",
+          "ingest_emails"
+        ]
+      ],
+      "conditionnelles": [],
+      "checkpointer": "plateforme",
+      "sous_graphe": false,
+      "inconnu": false
+    },
+    {
+      "nom": "agent_builder",
+      "ident": "src/email_assistant/email_assistant.py::<module>::agent_builder",
+      "fichier": "src/email_assistant/email_assistant.py",
+      "ligne": 72,
+      "etat": {
+        "nom": "State",
+        "genre": "typeddict",
+        "inconnu": false,
+        "cles": {
+          "messages": {
+            "type": "list[AnyMessage]",
+            "reducteur": "add_messages",
+            "obligatoire": true
+          },
+          "email_input": {
+            "type": "dict",
+            "reducteur": "",
+            "obligatoire": true
+          },
+          "classification_decision": {
+            "type": "Literal['ignore', 'respond', 'notify']",
+            "reducteur": "",
+            "obligatoire": true
+          }
+        }
+      },
+      "noeuds": [
+        "environment",
+        "llm_call"
+      ],
+      "interruptions": [],
+      "aretes": [
+        [
+          "__start__",
+          "llm_call"
+        ],
+        [
+          "environment",
+          "llm_call"
+        ]
+      ],
+      "conditionnelles": [
+        {
+          "source": "llm_call",
+          "destinations": [
+            "environment",
+            "__end__"
+          ],
+          "path_map": true,
+          "inconnu": false
+        }
+      ],
+      "checkpointer": "plateforme",
+      "sous_graphe": true,
+      "inconnu": false
+    },
+    {
+      "nom": "overall_workflow",
+      "ident": "src/email_assistant/email_assistant.py::<module>::overall_workflow",
+      "fichier": "src/email_assistant/email_assistant.py",
+      "ligne": 155,
+      "etat": {
+        "nom": "State",
+        "genre": "typeddict",
+        "inconnu": false,
+        "cles": {
+          "messages": {
+            "type": "list[AnyMessage]",
+            "reducteur": "add_messages",
+            "obligatoire": true
+          },
+          "email_input": {
+            "type": "dict",
+            "reducteur": "",
+            "obligatoire": true
+          },
+          "classification_decision": {
+            "type": "Literal['ignore', 'respond', 'notify']",
+            "reducteur": "",
+            "obligatoire": true
+          }
+        }
+      },
+      "noeuds": [
+        "response_agent",
+        "triage_router"
+      ],
+      "interruptions": [],
+      "aretes": [
+        [
+          "__start__",
+          "triage_router"
+        ]
+      ],
+      "conditionnelles": [],
+      "checkpointer": "plateforme",
+      "sous_graphe": false,
+      "inconnu": false
+    },
+    {
+      "nom": "agent_builder",
+      "ident": "src/email_assistant/email_assistant_hitl.py::<module>::agent_builder",
+      "fichier": "src/email_assistant/email_assistant_hitl.py",
+      "ligne": 361,
+      "etat": {
+        "nom": "State",
+        "genre": "typeddict",
+        "inconnu": false,
+        "cles": {
+          "messages": {
+            "type": "list[AnyMessage]",
+            "reducteur": "add_messages",
+            "obligatoire": true
+          },
+          "email_input": {
+            "type": "dict",
+            "reducteur": "",
+            "obligatoire": true
+          },
+          "classification_decision": {
+            "type": "Literal['ignore', 'respond', 'notify']",
+            "reducteur": "",
+            "obligatoire": true
+          }
+        }
+      },
+      "noeuds": [
+        "interrupt_handler",
+        "llm_call"
+      ],
+      "interruptions": [
+        "interrupt_handler"
+      ],
+      "aretes": [
+        [
+          "__start__",
+          "llm_call"
+        ]
+      ],
+      "conditionnelles": [
+        {
+          "source": "llm_call",
+          "destinations": [
+            "interrupt_handler",
+            "__end__"
+          ],
+          "path_map": true,
+          "inconnu": false
+        }
+      ],
+      "checkpointer": "plateforme",
+      "sous_graphe": true,
+      "inconnu": false
+    },
+    {
+      "nom": "overall_workflow",
+      "ident": "src/email_assistant/email_assistant_hitl.py::<module>::overall_workflow",
+      "fichier": "src/email_assistant/email_assistant_hitl.py",
+      "ligne": 383,
+      "etat": {
+        "nom": "State",
+        "genre": "typeddict",
+        "inconnu": false,
+        "cles": {
+          "messages": {
+            "type": "list[AnyMessage]",
+            "reducteur": "add_messages",
+            "obligatoire": true
+          },
+          "email_input": {
+            "type": "dict",
+            "reducteur": "",
+            "obligatoire": true
+          },
+          "classification_decision": {
+            "type": "Literal['ignore', 'respond', 'notify']",
+            "reducteur": "",
+            "obligatoire": true
+          }
+        }
+      },
+      "noeuds": [
+        "response_agent",
+        "triage_interrupt_handler",
+        "triage_router"
+      ],
+      "interruptions": [
+        "triage_interrupt_handler"
+      ],
+      "aretes": [
+        [
+          "__start__",
+          "triage_router"
+        ]
+      ],
+      "conditionnelles": [],
+      "checkpointer": "plateforme",
+      "sous_graphe": false,
+      "inconnu": false
+    },
+    {
+      "nom": "agent_builder",
+      "ident": "src/email_assistant/email_assistant_hitl_memory.py::<module>::agent_builder",
+      "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
+      "ligne": 472,
+      "etat": {
+        "nom": "State",
+        "genre": "typeddict",
+        "inconnu": false,
+        "cles": {
+          "messages": {
+            "type": "list[AnyMessage]",
+            "reducteur": "add_messages",
+            "obligatoire": true
+          },
+          "email_input": {
+            "type": "dict",
+            "reducteur": "",
+            "obligatoire": true
+          },
+          "classification_decision": {
+            "type": "Literal['ignore', 'respond', 'notify']",
+            "reducteur": "",
+            "obligatoire": true
+          }
+        }
+      },
+      "noeuds": [
+        "interrupt_handler",
+        "llm_call"
+      ],
+      "interruptions": [
+        "interrupt_handler"
+      ],
+      "aretes": [
+        [
+          "__start__",
+          "llm_call"
+        ]
+      ],
+      "conditionnelles": [
+        {
+          "source": "llm_call",
+          "destinations": [
+            "interrupt_handler",
+            "__end__"
+          ],
+          "path_map": true,
+          "inconnu": false
+        }
+      ],
+      "checkpointer": "plateforme",
+      "sous_graphe": true,
+      "inconnu": false
+    },
+    {
+      "nom": "overall_workflow",
+      "ident": "src/email_assistant/email_assistant_hitl_memory.py::<module>::overall_workflow",
+      "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
+      "ligne": 494,
+      "etat": {
+        "nom": "State",
+        "genre": "typeddict",
+        "inconnu": false,
+        "cles": {
+          "messages": {
+            "type": "list[AnyMessage]",
+            "reducteur": "add_messages",
+            "obligatoire": true
+          },
+          "email_input": {
+            "type": "dict",
+            "reducteur": "",
+            "obligatoire": true
+          },
+          "classification_decision": {
+            "type": "Literal['ignore', 'respond', 'notify']",
+            "reducteur": "",
+            "obligatoire": true
+          }
+        }
+      },
+      "noeuds": [
+        "response_agent",
+        "triage_interrupt_handler",
+        "triage_router"
+      ],
+      "interruptions": [
+        "triage_interrupt_handler"
+      ],
+      "aretes": [
+        [
+          "__start__",
+          "triage_router"
+        ]
+      ],
+      "conditionnelles": [],
+      "checkpointer": "plateforme",
+      "sous_graphe": false,
+      "inconnu": false
+    },
+    {
+      "nom": "agent_builder",
+      "ident": "src/email_assistant/email_assistant_hitl_memory_gmail.py::<module>::agent_builder",
+      "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
+      "ligne": 478,
+      "etat": {
+        "nom": "State",
+        "genre": "typeddict",
+        "inconnu": false,
+        "cles": {
+          "messages": {
+            "type": "list[AnyMessage]",
+            "reducteur": "add_messages",
+            "obligatoire": true
+          },
+          "email_input": {
+            "type": "dict",
+            "reducteur": "",
+            "obligatoire": true
+          },
+          "classification_decision": {
+            "type": "Literal['ignore', 'respond', 'notify']",
+            "reducteur": "",
+            "obligatoire": true
+          }
+        }
+      },
+      "noeuds": [
+        "interrupt_handler",
+        "llm_call",
+        "mark_as_read_node"
+      ],
+      "interruptions": [
+        "interrupt_handler"
+      ],
+      "aretes": [
+        [
+          "__start__",
+          "llm_call"
+        ],
+        [
+          "mark_as_read_node",
+          "__end__"
+        ]
+      ],
+      "conditionnelles": [
+        {
+          "source": "llm_call",
+          "destinations": [
+            "interrupt_handler",
+            "mark_as_read_node"
+          ],
+          "path_map": true,
+          "inconnu": false
+        }
+      ],
+      "checkpointer": "plateforme",
+      "sous_graphe": true,
+      "inconnu": false
+    },
+    {
+      "nom": "overall_workflow",
+      "ident": "src/email_assistant/email_assistant_hitl_memory_gmail.py::<module>::overall_workflow",
+      "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
+      "ligne": 502,
+      "etat": {
+        "nom": "State",
+        "genre": "typeddict",
+        "inconnu": false,
+        "cles": {
+          "messages": {
+            "type": "list[AnyMessage]",
+            "reducteur": "add_messages",
+            "obligatoire": true
+          },
+          "email_input": {
+            "type": "dict",
+            "reducteur": "",
+            "obligatoire": true
+          },
+          "classification_decision": {
+            "type": "Literal['ignore', 'respond', 'notify']",
+            "reducteur": "",
+            "obligatoire": true
+          }
+        }
+      },
+      "noeuds": [
+        "mark_as_read_node",
+        "response_agent",
+        "triage_interrupt_handler",
+        "triage_router"
+      ],
+      "interruptions": [
+        "triage_interrupt_handler"
+      ],
+      "aretes": [
+        [
+          "__start__",
+          "triage_router"
+        ],
+        [
+          "mark_as_read_node",
+          "__end__"
+        ]
+      ],
+      "conditionnelles": [],
+      "checkpointer": "plateforme",
+      "sous_graphe": false,
+      "inconnu": false
+    },
+    {
+      "nom": "workflow",
+      "ident": "src/email_assistant/langgraph_101.py::<module>::workflow",
+      "fichier": "src/email_assistant/langgraph_101.py",
+      "ligne": 45,
+      "etat": {
+        "nom": "MessagesState",
+        "genre": "typeddict",
+        "inconnu": false,
+        "cles": {
+          "messages": {
+            "type": "list[AnyMessage]",
+            "reducteur": "add_messages",
+            "obligatoire": true
+          }
+        }
+      },
+      "noeuds": [
+        "call_llm",
+        "run_tool"
+      ],
+      "interruptions": [],
+      "aretes": [
+        [
+          "__start__",
+          "call_llm"
+        ],
+        [
+          "run_tool",
+          "__end__"
+        ]
+      ],
+      "conditionnelles": [
+        {
+          "source": "call_llm",
+          "destinations": [
+            "run_tool",
+            "__end__"
+          ],
+          "path_map": true,
+          "inconnu": false
+        }
+      ],
+      "checkpointer": "plateforme",
+      "sous_graphe": false,
+      "inconnu": false
+    }
+  ],
+  "limites": []
+}

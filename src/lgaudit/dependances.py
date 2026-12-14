@@ -110,6 +110,10 @@ def commande_pip_audit() -> list[str] | None:
     return [sys.executable, "-m", "pip_audit"]
 
 
+def _cle_version(version: str) -> tuple:
+    return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.+-]", version))
+
+
 def gravite_osv(identifiant: str, delai: float = 8.0) -> str:
     try:
         with urllib.request.urlopen(f"https://api.osv.dev/v1/vulns/{identifiant}", timeout=delai) as reponse:
@@ -201,28 +205,49 @@ def verifier(projet: Projet, sans_reseau: bool = False) -> list[Constat]:
         ]
     constats: list[Constat] = []
     dependances = rapport.get("dependencies", rapport if isinstance(rapport, list) else [])
+    ordre = {"CRITICAL": 4, "HIGH": 3, "MODERATE": 2, "MEDIUM": 2, "LOW": 1, "": 0}
     for dep in dependances:
-        for vuln in dep.get("vulns", []):
-            ids = [vuln.get("id", ""), *list(vuln.get("aliases", []))]
+        vulns = dep.get("vulns", [])
+        if not vulns:
+            continue
+        avis = []
+        vus: set[str] = set()
+        for vuln in vulns:
+            if vuln.get("id", "") in vus:
+                continue
+            vus.add(vuln.get("id", ""))
+            ids = [vuln.get("id", "")] + list(vuln.get("aliases", []))
             gravite = ""
             for ident in ids:
-                if ident.startswith("GHSA") or ident.startswith("PYSEC"):
+                if ident.startswith(("GHSA", "PYSEC")):
                     gravite = gravite_osv(ident)
                     if gravite:
                         break
-            correctifs = ", ".join(vuln.get("fix_versions", [])) or "aucune version corrigée connue"
-            c = constat(
-                "LGA501",
-                f"{dep['name']} {dep['version']} est touché par {vuln.get('id')} "
-                f"({gravite.lower() or 'gravité inconnue'}) ; corrigé dans : {correctifs}.",
-                endroit,
-                paquet=dep["name"],
-                version=dep["version"],
-                avis=ids,
-                gravite_avis=gravite,
-                verifie=True,
+            avis.append(
+                {
+                    "id": vuln.get("id", ""),
+                    "alias": ids[1:],
+                    "gravite": gravite,
+                    "corrige_dans": vuln.get("fix_versions", []),
+                }
             )
-            if gravite == "CRITICAL":
-                c.gravite = BLOQUANT
-            constats.append(c)
+        pire = max((a["gravite"] for a in avis), key=lambda g: ordre.get(g, 0))
+        correctifs = sorted({v for a in avis for v in a["corrige_dans"]}, key=_cle_version)
+        cible = correctifs[-1] if correctifs else "aucune version corrigée connue"
+        liste = ", ".join(f"{a['id']} ({a['gravite'].lower() or '?'})" for a in avis[:6])
+        suite = f" et {len(avis) - 6} autre(s)" if len(avis) > 6 else ""
+        c = constat(
+            "LGA501",
+            f"{dep['name']} {dep['version']} : {len(avis)} avis de sécurité ({liste}{suite}) ; "
+            f"version qui les corrige tous : {cible}.",
+            endroit,
+            paquet=dep["name"],
+            version=dep["version"],
+            avis=avis,
+            gravite_max=pire,
+            verifie=True,
+        )
+        if pire == "CRITICAL":
+            c.gravite = BLOQUANT
+        constats.append(c)
     return constats

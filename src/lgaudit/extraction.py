@@ -1041,18 +1041,48 @@ def chaine_instructions(noeud: ast.AST, parents: dict[ast.AST, ast.AST]) -> list
 
 
 def termine(instr: ast.stmt) -> bool:
-    return isinstance(instr, ast.Return | ast.Raise | ast.Continue | ast.Break)
+    # `continue` repart au tour suivant de la boucle : il ne protège pas d'une interruption plus loin.
+    return isinstance(instr, ast.Return | ast.Raise | ast.Break)
+
+
+BOUCLES = ast.For | ast.AsyncFor | ast.While
+
+
+def boucles_englobantes(noeud: ast.AST, parents: dict[ast.AST, ast.AST]) -> list[ast.AST]:
+    trouvees = []
+    courant = noeud
+    while courant in parents:
+        courant = parents[courant]
+        if isinstance(courant, BOUCLES):
+            trouvees.append(courant)
+    return trouvees
+
+
+def contient(parent: ast.AST, noeud: ast.AST) -> bool:
+    return any(n is noeud for n in ast.walk(parent))
 
 
 def precede(effet: ast.AST, interruption: ast.AST, parents: dict[ast.AST, ast.AST]) -> bool:
-    """Vrai si l'effet s'exécute avant l'interruption sur au moins un chemin du code."""
-    if (effet.lineno, effet.col_offset) >= (interruption.lineno, interruption.col_offset):  # type: ignore[attr-defined]
+    """Vrai si l'effet peut s'exécuter avant l'interruption, dans le même passage du nœud.
+
+    Avant dans le texte et sans `return`/`raise` entre les deux ; ou dans une même boucle, où
+    l'effet d'un tour précède l'interruption du tour suivant.
+    """
+    meme_boucle = any(contient(b, effet) for b in boucles_englobantes(interruption, parents))
+    avant = (effet.lineno, effet.col_offset) < (interruption.lineno, interruption.col_offset)  # type: ignore[attr-defined]
+    if not avant and not meme_boucle:
         return False
     chaine_i = chaine_instructions(interruption, parents)
-    blocs_i = {id(b): i for b, i in chaine_i}
+    blocs_i = {id(b) for b, _ in chaine_i}
     for bloc, indice in chaine_instructions(effet, parents):
-        if id(bloc) in blocs_i:
+        if id(bloc) in blocs_i and avant:
             return True  # bloc commun atteint sans rencontrer de sortie
         if any(termine(instr) for instr in bloc[indice + 1 :]):
             return False
+        if (
+            meme_boucle
+            and isinstance(parents.get(bloc[0]), BOUCLES)
+            and contient(parents[bloc[0]], interruption)
+        ):
+            return True  # fin du tour de boucle atteinte : le tour suivant peut interrompre
     return True

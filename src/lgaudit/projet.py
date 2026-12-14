@@ -134,22 +134,28 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
         projet.graphes.extend(extraire_graphes(module, index))
 
     # ---------------------------------------------------------------- plateforme LangGraph
+    # Les graphes déclarés dans langgraph.json reçoivent le checkpointer Postgres de la plateforme.
     if "langgraph.json" in textes:
         projet.plateforme = True
         try:
             donnees = json.loads(textes["langgraph.json"])
-            projet.plateforme_ttl = bool(_cherche_cle(donnees, "ttl"))
         except json.JSONDecodeError:
-            pass
+            donnees = {}
+        checkpointer = donnees.get("checkpointer") or {}
+        projet.plateforme_ttl = isinstance(checkpointer, dict) and bool(checkpointer.get("ttl"))
         if projet.plateforme_ttl:
-            projet.purge.append("langgraph.json : ttl")
-    for g in projet.graphes:
-        if projet.plateforme and g.compile and g.checkpointer.genre == "absent":
-            g.checkpointer.genre = "plateforme"
+            projet.purge.append("langgraph.json : checkpointer.ttl")
+        declares = set()
+        for cible in (donnees.get("graphs") or {}).values():
+            chemin = cible.get("path", "") if isinstance(cible, dict) else str(cible)
+            declares.add(chemin.split(":")[0].removeprefix("./"))
+        for g in projet.graphes:
+            if g.compile and g.checkpointer.genre == "absent" and g.fichier in declares:
+                g.checkpointer.genre = "plateforme"
 
     # ---------------------------------------------------------------- signaux textuels
     for relatif, contenu in textes.items():
-        if relatif.endswith(".lock") or relatif.endswith(".md"):
+        if relatif.endswith((".lock", ".md")) or relatif == "langgraph.json":
             continue
         if "recursion_limit" in contenu:
             projet.recursion_limit = True
@@ -206,14 +212,6 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
             continue
         _signaux_code(module, projet)
     return projet
-
-
-def _cherche_cle(donnees: object, cle: str) -> bool:
-    if isinstance(donnees, dict):
-        return any(k == cle or _cherche_cle(v, cle) for k, v in donnees.items())
-    if isinstance(donnees, list):
-        return any(_cherche_cle(v, cle) for v in donnees)
-    return False
 
 
 def _cible_make_lance_evals(makefile: str, cible: str, profondeur: int = 0) -> bool:

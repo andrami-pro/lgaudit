@@ -41,6 +41,7 @@ PAIEMENT = {
     "debiter",
     "payout",
 }
+# Des verbes seulement : « parse_email » ou « format_email_markdown » n'envoient rien.
 ENVOI = {
     "send",
     "sendmail",
@@ -48,18 +49,15 @@ ENVOI = {
     "envoi",
     "notify",
     "notifier",
-    "notification",
     "publish",
     "publier",
-    "email",
-    "mail",
-    "sms",
-    "slack",
-    "webhook",
-    "tweet",
-    "post_message",
     "reply",
-    "repondre_mail",
+    "forward",
+    "transmettre",
+    "tweet",
+    "broadcast",
+    "diffuser",
+    "relancer",
 }
 REQUETE_METHODES = {
     "execute",
@@ -144,6 +142,8 @@ def classer_appel(texte: str) -> str | None:
     texte = texte.strip()
     if not texte or texte.startswith(("self.assert", "print")):
         return None
+    if texte.endswith((").execute", ").aexecute")):
+        return classer_execute(texte)
     morceaux = texte.split(".")
     methode = morceaux[-1]
     recepteur = ".".join(morceaux[:-1]).lower()
@@ -163,14 +163,29 @@ def classer_appel(texte: str) -> str | None:
     if tous & PAIEMENT:
         return "paiement"
     if methode.lower() in HTTP_METHODES and mots_recepteur & HTTP_RECEPTEURS:
+        return "envoi" if methode.lower() in {"post", "apost"} else "ecriture"
+    if "post" in mots_methode and set(mots_methode) & {
+        "message",
+        "messages",
+        "mail",
+        "email",
+        "tweet",
+        "status",
+    }:
         return "envoi"
     if set(mots_methode) & ENVOI or methode in {"send", "asend", "send_message", "sendmail"}:
         return "envoi"
+    if methode in {"put", "aput", "delete", "adelete"} and mots_recepteur & {"store", "memory", "memoire"}:
+        return "memoire"
     if methode in REQUETE_METHODES or (
         recepteur and set(mots_methode) & REQUETE_MOTS and "dry" not in mots_methode
     ):
         return "requete"
-    if mots_recepteur & {"tool", "tools", "outil", "outils"} and methode in OUTIL_METHODES:
+    dernier_recepteur = mots(morceaux[-2])[-1:] if len(morceaux) > 1 and mots(morceaux[-2]) else []
+    recepteur_outil = set(dernier_recepteur) & {"tool", "outil"} or (
+        len(morceaux) > 1 and morceaux[-2].endswith("]") and "tool" in morceaux[-2].lower()
+    )
+    if recepteur_outil and methode in OUTIL_METHODES:
         return "outil"
     if recepteur in {"subprocess", "os"} and methode in {
         "run",
@@ -249,6 +264,42 @@ def classer_appel(texte: str) -> str | None:
             "evenement",
         }
     ):
+        return "ecriture"
+    return None
+
+
+LECTURES_API = {"list", "get", "search", "watch", "query", "lookup", "fetch", "read", "count"}
+ECRITURES_API = {
+    "modify",
+    "update",
+    "patch",
+    "insert",
+    "create",
+    "delete",
+    "trash",
+    "untrash",
+    "batch_modify",
+    "batch_delete",
+    "import",
+    "move",
+    "copy",
+    "remove",
+    "set",
+    "clear",
+    "append",
+}
+
+
+def classer_execute(texte: str) -> str | None:
+    """`service.users().messages().send(...).execute` : c'est `send` qui décide."""
+    precedent = re.sub(r"\([^()]*\)", "", texte.rsplit(".", 1)[0])  # retire les arguments simples
+    precedent = precedent.rstrip(")").rsplit(".", 1)[-1].split("(")[0]
+    jetons = set(mots(precedent))
+    if jetons & LECTURES_API:
+        return None
+    if jetons & (ENVOI | {"send"}):
+        return "envoi"
+    if jetons & ECRITURES_API:
         return "ecriture"
     return None
 

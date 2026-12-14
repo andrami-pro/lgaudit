@@ -283,3 +283,44 @@ def executer(etat):
         }
     )
     assert "LGA204" not in codes(constats)
+
+
+def test_lga201_outil_dans_la_meme_boucle_que_interrupt(projet):
+    # Cas de l'assistant e-mail officiel : un outil accepté au tour 1 est rejoué quand le tour 2 interrompt.
+    _, constats = projet(
+        {
+            "agent.py": graphe(
+                """
+def gerer(etat):
+    for appel in etat["appels"]:
+        reponse = interrupt(appel)
+        if reponse == "accept":
+            tool = outils[appel["name"]]
+            tool.invoke(appel["args"])
+    return {}
+""",
+                'g.add_node("gerer", gerer)\ng.add_edge(START, "gerer")\ng.add_edge("gerer", END)',
+            )
+        }
+    )
+    c = next(c for c in constats if c.code == "LGA201")
+    assert "même boucle" in c.message
+
+
+def test_lga201_negatif_fonctions_pures_et_appel_llm(projet):
+    _, constats = projet(
+        {
+            "agent.py": graphe(
+                """
+def preparer(etat):
+    auteur, sujet = parse_email(etat["email_input"])
+    texte = format_email_markdown(sujet, auteur)
+    avis = llm_with_tools.invoke(texte)
+    interrupt({"texte": texte, "avis": avis})
+    return {}
+""",
+                'g.add_node("preparer", preparer)\ng.add_edge(START, "preparer")\ng.add_edge("preparer", END)',
+            )
+        }
+    )
+    assert "LGA201" not in codes(constats)

@@ -59,18 +59,28 @@ def regles_rejeu(g: Graphe) -> list[Constat]:
         fn = noeud.fonction
         if fn is None:
             continue
-        for effet in fn.effets:
-            if not effet.sensible:
-                continue
-            via = f" (via `{effet.via}`)" if effet.via else ""
+        rejoues = [e for e in fn.effets if e.sensible]
+        if rejoues:
+            # Un constat par nœud : la correction (déplacer après interrupt()) est la même pour tous les appels.
+            appels = list(
+                dict.fromkeys(f"`{e.appel}`" + (f" (via `{e.via}`)" if e.via else "") for e in rejoues)
+            )
+            categories = ", ".join(sorted({e.categorie for e in rejoues}))
+            lignes = sorted({e.ligne for e in rejoues})
             constats.append(
                 constat(
                     "LGA201",
-                    f"Le nœud « {nom} » appelle `{effet.appel}`{via} ({effet.categorie}) avant `interrupt()` : "
-                    "cet appel sera rejoué à la reprise.",
-                    Endroit(effet.fichier, effet.ligne, noeud=nom, graphe=g.nom),
-                    appel=effet.appel,
-                    categorie=effet.categorie,
+                    f"Le nœud « {nom} » appelle {', '.join(appels)} ({categories}) avant `interrupt()`"
+                    + (
+                        " ou dans la même boucle"
+                        if any(e.ligne > min(fn.interruptions) for e in rejoues)
+                        else ""
+                    )
+                    + " : à la reprise, le nœud repart du début et ces appels sont rejoués.",
+                    Endroit(rejoues[0].fichier, lignes[0], noeud=nom, graphe=g.nom),
+                    appels=[e.appel for e in rejoues],
+                    lignes=lignes,
+                    categorie=rejoues[0].categorie,
                 )
             )
         # Une lecture rejouée coûte mais ne corrompt rien : LGA203 vise ce qui écrit, envoie ou paie.
@@ -110,8 +120,8 @@ def regles_rejeu(g: Graphe) -> list[Constat]:
         sensibles = [e for e in fn.effets_tous if e.sensible]
         if not sensibles:
             continue
-        if nom in approbations and (nom in g.interrupt_before or (fn.interruptions and not fn.effets)):
-            continue  # l'approbation est dans le nœud, avant l'effet
+        if nom in approbations:
+            continue  # le nœud porte lui-même la validation humaine (sa mise en ordre relève de LGA201)
         if accessible_sans(sorties, START, nom, approbations - {nom}):
             premier = sensibles[0]
             constats.append(
@@ -150,18 +160,17 @@ def regles_donnees_graphe(g: Graphe, projet: Projet, config: Configuration) -> l
     if g.sous_graphe or not g.compile:
         return constats
     genre = g.checkpointer.genre
-    persistant = genre in {"persistant", "plateforme"}
-    if not persistant or projet.purge:
+    if genre not in {"persistant", "plateforme"} or projet.purge:
         return constats
-    texte_cp = g.checkpointer.texte or ("fourni par LangGraph Platform" if genre == "plateforme" else "")
-    constats.append(
-        constat(
-            "LGA302",
-            f"Le graphe « {g.nom} » utilise un checkpointer persistant ({texte_cp}) et aucune politique de "
-            "rétention ou de purge n'a été trouvée dans le projet.",
-            Endroit(g.fichier, g.checkpointer.ligne or g.compile_ligne, graphe=g.nom),
+    if genre == "persistant":  # le cas plateforme est signalé une fois, sur langgraph.json
+        constats.append(
+            constat(
+                "LGA302",
+                f"Le graphe « {g.nom} » utilise un checkpointer persistant ({g.checkpointer.texte}) et aucune "
+                "politique de rétention ou de purge n'a été trouvée dans le projet.",
+                Endroit(g.fichier, g.checkpointer.ligne or g.compile_ligne, graphe=g.nom),
+            )
         )
-    )
     if g.etat is not None:
         for cle in g.etat.cles.values():
             if h.est_donnee_personnelle(cle.nom, config.cles_sensibles):
@@ -178,6 +187,19 @@ def regles_donnees_graphe(g: Graphe, projet: Projet, config: Configuration) -> l
 
 def regles_donnees_projet(projet: Projet) -> list[Constat]:
     constats: list[Constat] = []
+    deployes = sorted(
+        g.nom for g in projet.graphes if g.checkpointer.genre == "plateforme" and not g.sous_graphe
+    )
+    if deployes and not projet.purge:
+        constats.append(
+            constat(
+                "LGA302",
+                f"LangGraph Platform conserve les points de reprise de {len(deployes)} graphe(s) déployé(s) "
+                "dans Postgres, et langgraph.json ne configure pas `checkpointer.ttl` (aucune autre purge trouvée).",
+                Endroit("langgraph.json"),
+                graphes=deployes,
+            )
+        )
     if projet.traces and not projet.masquage:
         fichier, _, reste = projet.traces[0].partition(":")
         ligne = int(reste.split(" ")[0]) if reste.split(" ")[0].isdigit() else 0
@@ -449,7 +471,14 @@ def couvre(d: Derogation, c: Constat) -> bool:
 def finaliser(constats: list[Constat], config: Configuration) -> list[Constat]:
     """Applique les gravités configurées et les dérogations ; ajoute LGA001/LGA002."""
     resultat: list[Constat] = []
+    vus: set[tuple] = set()
     for c in constats:
+        # Un même endroit vu par plusieurs graphes (état partagé) ne fait qu'un constat.
+        cle = (c.code, c.endroit.fichier, c.endroit.ligne, c.endroit.noeud, c.endroit.cle, c.message)
+        cle_courte = cle[:5] if c.code == "LGA301" else cle
+        if cle_courte in vus:
+            continue
+        vus.add(cle_courte)
         gravite = config.gravites.get(c.code, c.gravite)
         if gravite == "desactivee":
             continue
