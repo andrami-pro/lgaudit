@@ -40,8 +40,12 @@ TEXTES: dict[str, dict[str, str]] = {
         "or `outil`) exists in the code but could not be tied to any node, and so to no replay rule; and "
         "“tool not verified”, when a tool declared `approbation = true` or `idempotent = false` goes "
         "through a call lgpact cannot decide on (an unreadable tool list or name filter, `interrupt()` "
-        "inside a branch, a tool body outside the project). Set "
-        '`[gravites] LGA003 = "bloquant"` to make it blocking, so that CI rejects a partial audit.',
+        "inside a branch, a tool body outside the project). It is a warning, except in two cases where an "
+        "open gate would be a false green, and where it blocks: an agent file could not be read (syntax "
+        "rejected by the Python running lgpact, file too large); or, in `lgpact diff`, a graph can no "
+        "longer be read in full and nodes from the base cannot be found in it. Set "
+        '`[gravites] LGA003 = "bloquant"` to make it block in every case, so that CI rejects a partial '
+        "audit.",
         "correction": "Check this part by hand (side effects before `interrupt()`, checkpointer, retention), "
         "or write it with `StateGraph` so lgpact can read it. For an unidentified checkpointer: annotate "
         "the parameter with its class (`PostgresSaver`, `InMemorySaver`) or build it in a project "
@@ -66,8 +70,9 @@ TEXTES: dict[str, dict[str, str]] = {
         "longue": "Removing a key is compatible for LangGraph: a resumed thread ignores the old value and "
         "the graph carries on (“Graph migrations” docs, checked with LangGraph 1.3.3). The risk is a rename, "
         "seen as a removal followed by an addition: running threads keep the value under the old name, and a "
-        "node that reads the new key finds it empty. Hence a warning by default; set the rule to `bloquant` "
-        "in `[gravites]` if your nodes read keys without a default.",
+        "node that reads the new key finds it empty or fails (`KeyError`). Hence a warning for a removed key, "
+        "and a blocking finding for a renamed one: a single key removed and a single key added with the "
+        "same type. If it is not a rename, add a waiver; `[gravites]` sets one severity for both cases.",
         "correction": "Add the new key next to the old one, read both during the transition, then remove the "
         "old one once no thread uses it. `lgpact migrate --base REF` writes the key to declare again.",
         "pour_po": "If a piece of information was renamed, conversations in progress may lose it.",

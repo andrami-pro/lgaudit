@@ -107,7 +107,7 @@ Sur un projet qui a déjà un contrat, `lgpact contract` (sans `--write`) montre
 lgpact migrate --base REF [--head REF] [CHEMIN] [--sortie FICHIER]
 ```
 
-`lgpact diff` ferme la porte quand un nœud (LGA101) ou une clé d'état (LGA102) disparaît. `lgpact migrate` écrit le changement qui la rouvre sans rien retirer, en Markdown, sans modifier le projet. Code de sortie : 0, qu'il y ait quelque chose à migrer ou non ; 2 en cas d'erreur d'usage.
+`lgpact diff` ferme la porte quand un nœud disparaît (LGA101) ou quand une clé d'état est renommée (LGA102 ; une clé seulement retirée donne un avertissement). `lgpact migrate` écrit le changement qui la rouvre sans rien retirer, en Markdown, sans modifier le projet. Code de sortie : 0, qu'il y ait quelque chose à migrer ou non ; 2 en cas d'erreur d'usage.
 
 - **Nœud renommé (LGA101).** L'ancien nom est gardé comme nœud qui exécute la nouvelle fonction, avec les mêmes arêtes sortantes, recopiées dans la syntaxe du fichier et avec la ligne où les insérer. Le renommage est celui que `lgpact diff` annonce (« renommé en … ? ») : les deux commandes partagent la même déduction (un nœud ajouté qui exécute la même fonction, ou le même corps sous un autre nom), et le fragment cite la fonction telle qu'elle existe dans la révision migrée.
 - **Nœud supprimé (LGA101).** Le `add_node`, les arêtes sortantes et, si elle a disparu, la fonction sont repris tels qu'ils étaient dans la révision de référence.

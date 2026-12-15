@@ -10,7 +10,7 @@ description: Lance lgpact sur un projet LangGraph et parcourt les constats avec 
 - Vérifie que la commande existe : `lgpact --version`. Sinon : `pip install git+https://github.com/andrami-pro/lgpact` (ou `uvx --from git+https://github.com/andrami-pro/lgpact lgpact`).
 - Changement en cours sur une branche : `lgpact diff --base origin/main --format json --sortie /tmp/lgpact.json`.
 - Sinon : `lgpact check --format json --sortie /tmp/lgpact.json`.
-- Code de sortie : 0 porte ouverte, 1 porte fermée, 2 erreur d'usage (lis le message et corrige la commande).
+- Code de sortie : 0 porte ouverte, 1 porte fermée, 2 erreur d'usage (lis le message et corrige la commande), 3 arrêt sans verdict (ne conclus rien ; montre l'erreur).
 - Ajoute `--sans-reseau` si la machine n'a pas d'accès réseau (la règle LGA501 sera « non vérifiée »).
 
 ## 2. Résumer

@@ -28,8 +28,8 @@ inputs:
     description: "Fail the job when the gate is closed (exit code 1)."
     default: "true"
   python-version:
-    description: "Python used to run lgpact (the audited code is never executed)."
-    default: "3.12"
+    description: "Python used to run lgpact (the audited code is never executed). It must be at least as recent as the syntax of the audited code."
+    default: "3.14"
 
 outputs:
   porte:
@@ -76,7 +76,8 @@ runs:
         [ -f "$markdown" ] && cat "$markdown" >> "$GITHUB_STEP_SUMMARY"
         if [ "$code" -eq 0 ]; then echo "porte=ouverte" >> "$GITHUB_OUTPUT"
         elif [ "$code" -eq 1 ]; then echo "porte=fermee" >> "$GITHUB_OUTPUT"
-        else echo "lgpact: usage error (exit $code)"; exit "$code"; fi
+        elif [ "$code" -eq 2 ]; then echo "::error title=lgpact::Usage error (exit 2)."; exit 2
+        else echo "::error title=lgpact::lgpact stopped before finishing (exit $code): no verdict."; exit "$code"; fi
         echo "sarif=$sarif" >> "$GITHUB_OUTPUT"
         echo "code=$code" >> "$GITHUB_OUTPUT"
 

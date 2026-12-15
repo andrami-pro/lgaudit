@@ -1,6 +1,6 @@
 [project]
 name = "lgpact"
-version = "0.2.0"
+version = "0.2.1"
 description = "Build LangGraph agents under contract and guard them in CI: breaking changes for in-flight threads, replayed side effects after interrupt(), personal data in state and traces, graph hygiene."
 readme = "README.md"
 license = "MIT"

@@ -36,14 +36,14 @@ lgpact rules            # liste les règles avec code, famille, gravité par dé
 lgpact explain LGA201   # explication longue d'une règle, en français
 ```
 
-- Code de sortie : 0 porte ouverte, 1 porte fermée (au moins un constat bloquant non couvert par une dérogation), 2 erreur d'usage.
+- Code de sortie : 0 porte ouverte, 1 porte fermée (au moins un constat bloquant non couvert par une dérogation), 2 erreur d'usage, 3 arrêt avant la fin, sans verdict.
 - `diff` extrait le modèle du graphe aux deux révisions git (via `git archive`, sans toucher l'arbre de travail) et applique les règles de compatibilité. Il applique les règles normales aux deux révisions, avec la configuration de `head`, et marque chaque constat de `head` **nouveau** ou **hérité** (déjà présent dans la base). Deux constats sont le même quand ils ont la même règle, le même fichier, le même nœud, la même clé et le même appel ; le numéro de ligne ne compte pas, un nœud renommé ou gardé sous son ancien nom reste le même. Un constat de compatibilité (LGA1xx) est nouveau par définition ; un constat qui bloque dans `head` et ne bloquait pas dans la base aussi.
 - La porte de `diff` se ferme pour un constat bloquant **nouveau** (`--gate new`, défaut) : sur un projet adopté avec une dette, elle dit ce que le changement relu introduit. `--gate all` la ferme pour tout constat bloquant, hérité ou non. `check` ne change pas : il ferme pour tous. Les graphes des deux révisions s'apparient par fichier, portée et variable, jamais par leur seul nom.
 - Configuration : `[tool.lgpact]` dans `pyproject.toml` ou `lgpact.toml` : gravités surchargées, chemins exclus, liste des clés sensibles en plus, et **dérogations** (`regle`, `endroit`, `justification` obligatoire, `auteur`, `date`). `endroit` : fichier, motif de fichiers, `fichier:ligne`, nœud, clé, graphe, `graphe:nœud`, `fichier:nœud`, `fichier:graphe:nœud`. Une dérogation sans justification est elle-même un constat bloquant.
 
 ## 5. Le modèle du graphe (extraction statique)
 
-À partir de l'AST Python : appels `StateGraph(...)` (et `MessagesState`), `add_node`, `add_edge`, `add_conditional_edges` (avec ou sans `path_map`), `add_sequence`, `set_entry_point`/`START`, `END`, `compile(checkpointer=..., interrupt_before/after=...)`, classes d'état (`TypedDict`, Pydantic, dataclass) avec types et réducteurs `Annotated[..., réducteur]`, fonctions de nœud et ce qu'elles contiennent (`interrupt(...)`, appels qui ressemblent à des effets de bord, `Command(goto=...)`), sous-graphes passés comme nœuds, outils du projet (`@tool`, `StructuredTool`, listes passées à `bind_tools`, `ToolNode` ou à un dictionnaire `tools_by_name`) et appels qui les exécutent, provenance des variables locales d'un nœud par rapport aux clés d'état, `recursion_limit`, configuration des traces (variables `LANGSMITH_*`, `LANGFUSE_*`, OpenTelemetry) et des modèles (`init_chat_model`, classes `Chat*` en dur). Ce qui ne peut pas être résolu statiquement est marqué « inconnu » et ne produit jamais de faux constat bloquant. `--import` complète par `graph.get_graph()` quand l'équipe l'autorise.
+À partir de l'AST Python : appels `StateGraph(...)` (et `MessagesState`), `add_node`, `add_edge`, `add_conditional_edges` (avec ou sans `path_map`), `add_sequence`, `set_entry_point`/`START`, `END`, `compile(checkpointer=..., interrupt_before/after=...)`, classes d'état (`TypedDict`, Pydantic, dataclass) avec types et réducteurs `Annotated[..., réducteur]`, fonctions de nœud et ce qu'elles contiennent (`interrupt(...)`, appels qui ressemblent à des effets de bord, `Command(goto=...)`), sous-graphes passés comme nœuds, outils du projet (`@tool`, `StructuredTool`, listes passées à `bind_tools`, `ToolNode` ou à un dictionnaire `tools_by_name`) et appels qui les exécutent, provenance des variables locales d'un nœud par rapport aux clés d'état, `recursion_limit`, configuration des traces (variables `LANGSMITH_*`, `LANGFUSE_*`, OpenTelemetry) et des modèles (`init_chat_model`, classes `Chat*` en dur). Ce qui ne peut pas être résolu statiquement est marqué « inconnu » : aucun défaut n'en est deviné. LGA003 le signale, et bloque quand un fichier de l'agent n'a pas pu être lu ou quand la comparaison ne retrouve plus des nœuds de la base. `--import` complète par `graph.get_graph()` quand l'équipe l'autorise.
 
 ## 6. Catalogue des règles v0.1
 
@@ -51,7 +51,7 @@ Gravité par défaut entre crochets. Chaque règle : code, titre, explication co
 
 **Compatibilité (comparaison seulement)**
 - LGA101 [bloquant] Nœud supprimé ou renommé : les fils en pause sur ce nœud ne peuvent plus reprendre.
-- LGA102 [bloquant] Clé d'état supprimée ou renommée.
+- LGA102 [avertissement ; bloquant pour un renommage] Clé d'état supprimée ou renommée.
 - LGA103 [bloquant] Type d'une clé rétréci, ou clé devenue obligatoire.
 - LGA104 [bloquant] Réducteur ajouté, retiré ou changé sur une clé existante.
 - LGA105 [avertissement] Arête retirée vers un nœud qui contient une interruption.

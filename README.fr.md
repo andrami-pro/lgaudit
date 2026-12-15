@@ -114,7 +114,7 @@ L'Action compare la PR à sa branche de base, écrit le rapport Markdown dans le
 
 <p align="center"><img src="docs/img/fonctionnement.fr.svg" alt="Dépôt et révision de base, lecture statique de l'AST, modèle du graphe et contrat, 30 règles déterministes en 8 familles, porte avec code 0 ou 1, rapports" width="860"></p>
 
-Rien de votre projet n'est exécuté. lgpact analyse les fichiers Python, reconstruit chaque `StateGraph` (nœuds, arêtes, clés d'état, réducteurs, interruptions, checkpointer), lit la révision de base avec `git archive` pour `diff`, applique les règles et rend un code de sortie exploitable par la CI. Aucun modèle ne participe à la porte : le même code donne le même résultat ([ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md)).
+Rien de votre projet n'est exécuté. lgpact analyse les fichiers Python, reconstruit chaque `StateGraph` (nœuds, arêtes, clés d'état, réducteurs, interruptions, checkpointer), lit la révision de base avec `git archive` pour `diff`, applique les règles et rend un code de sortie exploitable par la CI (0 porte ouverte, 1 porte fermée, 2 erreur d'usage, 3 arrêt sans verdict). Aucun modèle ne participe à la porte : le même code donne le même résultat ([ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md)).
 
 Rapports : `terminal`, `markdown` (une partie technique, une partie pour le PO et le DPO, et un diagramme Mermaid de chaque graphe avec les nœuds concernés en couleur), `json` (schéma stable) et `sarif`.
 
@@ -123,14 +123,14 @@ Rapports : `terminal`, `markdown` (une partie technique, une partie pour le PO e
 
 | Famille | Règles | Bloquantes par défaut |
 |---|---|---|
-| Compatibilité (`diff`) | LGA101 nœud supprimé ou renommé · LGA102 clé d'état supprimée ou renommée · LGA103 type rétréci ou clé devenue obligatoire · LGA104 réducteur changé · LGA105 arête retirée vers un nœud qui interrompt | 101, 103, 104 |
+| Compatibilité (`diff`) | LGA101 nœud supprimé ou renommé · LGA102 clé d'état supprimée ou renommée · LGA103 type rétréci ou clé devenue obligatoire · LGA104 réducteur changé · LGA105 arête retirée vers un nœud qui interrompt | 101, 103, 104 · 102 pour un renommage |
 | Rejeu | LGA201 effet de bord avant `interrupt()` (ou dans la même boucle) · LGA202 interruption sans checkpointer · LGA203 effet de bord sans clé d'idempotence · LGA204 effet sensible sans validation humaine en amont | 201, 202 |
 | Données personnelles | LGA301 donnée personnelle persistée sans purge · LGA302 checkpointer persistant sans rétention · LGA303 traces sans masquage · LGA304 résultat brut dans un journal · LGA305 donnée personnelle passée à `interrupt()` avec des traces actives | 301, 302 |
 | Hygiène du graphe | LGA401 cycle sans garde · LGA402 nœud inaccessible · LGA403 nœud sans chemin vers END · LGA404 arête conditionnelle sans `path_map` · LGA405 cycle sans `recursion_limit` | aucune |
 | Dépendances | LGA501 version `langchain*`/`langgraph*` avec un avis de sécurité | critiques seulement |
 | Présence | LGA601 pas de jeu d'évaluation · LGA602 évals absentes de la CI · LGA603 pas de télémétrie · LGA604 classe de modèle codée en dur · LGA605 effet du contrat sans éval | aucune |
 | Contrat | LGA701 effet de bord non déclaré au contrat · LGA702 effet déclaré introuvable dans le code | aucune |
-| Configuration | LGA001 dérogation sans justification · LGA002 dérogation qui ne couvre rien · LGA003 partie du projet non auditée | 001 |
+| Configuration | LGA001 dérogation sans justification · LGA002 dérogation qui ne couvre rien · LGA003 partie du projet non auditée | 001 · 003 quand un fichier de l'agent ou un graphe comparé n'a pas pu être lu |
 
 Chaque règle, avec son explication et sa correction : [docs/regles.md](docs/regles.md), ou `lgpact --lang fr explain LGA201`.
 
@@ -214,7 +214,7 @@ lgpact:
 
 ```yaml
 - repo: https://github.com/andrami-pro/lgpact
-  rev: v0.2.0
+  rev: v0.2.1
   hooks:
     - id: lgpact
 ```
@@ -228,7 +228,7 @@ lgpact sert surtout aux équipes qui font tourner des agents `StateGraph` avec `
 - **Il ne voit pas à l'intérieur** de `create_agent` / `create_react_agent` (ni de leur middleware), ni de l'API fonctionnelle (`@entrypoint`, `@task`). Il le dit avec LGA003 au lieu de donner un faux vert.
 - **Les effets de bord sont reconnus à leur nom** (HTTP, e-mail, requêtes, paiements, écritures, en français et en anglais). Un appel inconnu lui échappe ; le contrat permet de le déclarer.
 - **Un premier `check` sur un projet est bavard** : comptez quelques dizaines d'avertissements, surtout des rappels. En CI, utilisez `diff` : seuls les constats nouveaux ferment la porte.
-- Analyse statique : un graphe assemblé à partir de données d'exécution peut être incomplet. Ce qui ne peut pas être résolu est marqué inconnu et ne produit jamais de constat bloquant. `--import` (sur demande, exécute votre code) comble les trous.
+- Analyse statique : un graphe assemblé à partir de données d'exécution peut être incomplet. Aucun défaut n'est deviné à partir de ce qui n'est pas résolu : LGA003 le signale, et ferme la porte quand un fichier de l'agent n'a pas pu être lu ou quand `diff` ne retrouve plus les nœuds de la base. `--import` (sur demande, exécute votre code) comble les trous.
 
 ## Développement
 

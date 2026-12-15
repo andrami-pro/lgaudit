@@ -654,10 +654,11 @@ def markdown(r: Resultat) -> str:
     sortie.append(
         t(
             "- Le code est lu sans être exécuté (ADR 0003) : un graphe construit de façon très dynamique "
-            "peut être incomplet. Ce qui n'est pas résolu est marqué inconnu et ne produit jamais de "
-            "constat bloquant.",
+            "peut être incomplet. Aucun défaut n'est deviné à partir de ce qui n'est pas résolu ; ce qui "
+            "n'a pas été lu est listé ci-dessous (LGA003).",
             "- The code is read without being run (ADR 0003): a graph built in a very dynamic way may be "
-            "incomplete. What cannot be resolved is marked unknown and never produces a blocking finding.",
+            "incomplete. No defect is guessed from what cannot be resolved; what was not read is listed "
+            "below (LGA003).",
         )
     )
     sortie.append(
@@ -683,13 +684,6 @@ def markdown(r: Resultat) -> str:
                 )
             )
     for g in r.projet.graphes:
-        if g.inconnu:
-            sortie.append(
-                t(
-                    f"- `{g.nom}` : une partie des nœuds ou des arêtes n'a pas pu être résolue.",
-                    f"- `{g.nom}`: some nodes or edges could not be resolved.",
-                )
-            )
         if g.etat and g.etat.inconnu:
             sortie.append(
                 t(
@@ -697,8 +691,6 @@ def markdown(r: Resultat) -> str:
                     f"- `{g.nom}`: the state `{g.etat.nom}` could not be read in full.",
                 )
             )
-    for e in r.projet.erreurs_lecture:
-        sortie.append(t(f"- Fichier non lu : {e}", f"- File not read: {e}"))
     for limite in r.limites:
         sortie.append(f"- {limite}")
     sortie.append("")

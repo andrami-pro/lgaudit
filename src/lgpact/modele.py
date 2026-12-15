@@ -1,7 +1,8 @@
 """Le modèle du graphe : ce que lgpact sait d'un projet audité, extrait du code sans l'exécuter.
 
-Tout ce qui ne peut pas être résolu statiquement vaut `INCONNU` ; une règle ne produit jamais
-de constat bloquant à partir d'une valeur inconnue.
+Tout ce qui ne peut pas être résolu statiquement vaut `INCONNU` ; aucune règle ne devine un défaut
+à partir d'une valeur inconnue. Ce qui n'a pas été lu se dit avec LGA003, qui ferme la porte quand
+c'est l'agent lui-même, ou la comparaison avec la base, qui n'a pas pu être vérifié.
 """
 
 from __future__ import annotations
@@ -137,6 +138,7 @@ class Noeud:
     sous_graphe: bool = False
     outils: bool = False  # ToolNode
     outils_noms: list[str] | None = None  # outils passés au ToolNode ; None : liste non lue
+    nom_suppose: bool = False  # le nom est celui d'une variable de boucle, pas celui du nœud
 
     @property
     def interrompt(self) -> bool:
@@ -236,6 +238,17 @@ class Graphe:
 
 
 @dataclass
+class Illisible:
+    """Un fichier Python que lgpact n'a pas pu lire (hors tests)."""
+
+    chemin: str
+    raison: str
+    empreinte: str  # du contenu : un fichier illisible modifié est un constat nouveau dans `lgpact diff`
+    syntaxe: bool = False  # l'analyse a échoué, peut-être faute d'un Python assez récent
+    critique: bool = False  # il importe langgraph, langchain ou deepagents, ou un graphe l'importe
+
+
+@dataclass
 class Fichier:
     chemin: str
     texte: str
@@ -246,7 +259,7 @@ class Projet:
     racine: str
     graphes: list[Graphe] = field(default_factory=list)
     fichiers_python: list[str] = field(default_factory=list)
-    erreurs_lecture: list[str] = field(default_factory=list)
+    illisibles: list[Illisible] = field(default_factory=list)
     # Signaux transverses
     recursion_limit: bool = False
     purge: list[str] = field(default_factory=list)  # indices d'une politique de purge ou de rétention

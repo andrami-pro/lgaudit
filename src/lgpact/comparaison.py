@@ -15,7 +15,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from lgpact.catalogue import PAR_CODE
+from lgpact.catalogue import BLOQUANT, PAR_CODE
 from lgpact.config import sans_arguments
 from lgpact.langue import t
 from lgpact.modele import END, START, Endroit, Graphe, Projet
@@ -151,7 +151,26 @@ def aretes_vers(g: Graphe) -> set[tuple[str, str]]:
 def comparer(base: Projet, tete: Projet) -> list[Constat]:
     constats: list[Constat] = []
     paires, disparus = apparier(base, tete)
+    non_lus = {f.chemin for f in tete.illisibles}
+    critiques = {f.chemin for f in tete.illisibles if f.critique}
+    for f in base.illisibles:
+        if f.critique and f.chemin not in non_lus:
+            constats.append(
+                constat(
+                    "LGA003",
+                    t(
+                        f"Compatibilité non vérifiée : ce fichier n'a pas pu être lu dans la révision de base "
+                        f"({f.raison}).",
+                        f"Compatibility not checked: this file could not be read in the base revision "
+                        f"({f.raison}).",
+                    ),
+                    Endroit(f.chemin),
+                    valeur="base illisible",
+                )
+            )
     for g in disparus:
+        if g.fichier in critiques:
+            continue  # le graphe n'a pas disparu : son fichier n'a pas pu être lu, LGA003 ferme la porte
         for nom, noeud in g.noeuds.items():
             constats.append(
                 constat(
@@ -209,6 +228,8 @@ def comparer_graphes(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
                 if nom in ancien.interruptions
                 else ""
             )
+            if noeud.nom_suppose:
+                continue  # « n » dans `for n in ...` : ce n'est pas un nom de nœud
             constats.append(
                 constat(
                     "LGA101",
@@ -221,6 +242,7 @@ def comparer_graphes(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
                     renomme_en=renomme[0] if renomme else "",
                 )
             )
+    constats += noeuds_non_verifies(ancien, nouveau)
     if ancien.etat and nouveau.etat and not ancien.etat.inconnu and not nouveau.etat.inconnu:
         constats += comparer_etats(ancien, nouveau)
     # LGA105 : arête retirée vers un nœud qui interrompt
@@ -247,6 +269,64 @@ def comparer_graphes(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
     return constats
 
 
+def noeuds_non_verifies(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
+    """LGA003 quand LGA101 ne peut pas conclure : une des deux révisions du graphe n'est lue qu'en partie.
+
+    Si c'est la tête, la base avait des nœuds qu'on ne retrouve pas : un fil en pause peut être perdu,
+    et la porte se ferme. Si c'est la base, rien ne dit que le changement retire un nœud : avertissement.
+    """
+    absents = [n for n in ancien.noeuds if n not in nouveau.noeuds]
+    connus = [n for n in absents if not ancien.noeuds[n].nom_suppose]
+    if nouveau.inconnu and connus:
+        pauses = [n for n in connus if n in ancien.interruptions]
+        noms = ", ".join(f"« {n} »" for n in connus)
+        names = ", ".join(f"“{n}”" for n in connus)
+        c = constat(
+            "LGA003",
+            t(
+                f"Compatibilité non vérifiée : le graphe « {nouveau.nom} » n'est plus lisible en entier, et "
+                f"lgpact n'y retrouve pas {noms}. Si un de ces nœuds a été renommé ou supprimé, les fils en "
+                "cours sont perdus.",
+                f"Compatibility not checked: graph “{nouveau.nom}” can no longer be read in full, and lgpact "
+                f"cannot find {names} in it. If one of these nodes was renamed or removed, running threads "
+                "are lost.",
+            )
+            + (
+                t(
+                    f" Des fils peuvent être en pause sur : {', '.join(pauses)}.",
+                    f" Threads may be paused on: {', '.join(pauses)}.",
+                )
+                if pauses
+                else ""
+            ),
+            Endroit(nouveau.fichier, nouveau.ligne, graphe=nouveau.nom),
+            valeur="comparaison",
+            absents=connus,
+        )
+        c.gravite = BLOQUANT
+    elif len(absents) > len(connus):
+        c = constat(
+            "LGA003",
+            t(
+                f"Compatibilité non vérifiée : dans la révision de base, les nœuds de « {ancien.nom} » n'ont "
+                "pas tous pu être lus.",
+                f"Compatibility not checked: in the base revision, not all nodes of “{ancien.nom}” could be "
+                "read.",
+            ),
+            Endroit(nouveau.fichier, nouveau.ligne, graphe=nouveau.nom),
+            valeur="comparaison",
+        )
+    else:
+        return []
+    c.correction = t(
+        "Écrire les noms de nœuds en clair dans `add_node` et `add_edge`, ou vérifier à la main que les noms "
+        "n'ont pas changé et poser une dérogation LGA003 justifiée sur ce graphe.",
+        "Write node names as literals in `add_node` and `add_edge`, or check by hand that the names did not "
+        "change and add a justified LGA003 waiver on this graph.",
+    )
+    return [c]
+
+
 def meme_fonction(avant, apres) -> bool:
     """Même fonction (même nom) ou même corps sous un autre nom."""
     a, b = avant.fonction, apres.fonction
@@ -260,7 +340,8 @@ def comparer_etats(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
     a, b = ancien.etat, nouveau.etat
     assert a is not None and b is not None
     ajoutees = set(b.cles) - set(a.cles)
-    for nom in sorted(set(a.cles) - set(b.cles)):
+    retirees = set(a.cles) - set(b.cles)
+    for nom in sorted(retirees):
         cle = a.cles[nom]
         semblables = [x for x in ajoutees if b.cles[x].type_texte == cle.type_texte]
         suite = (
@@ -280,6 +361,9 @@ def comparer_etats(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
                 renommee_en=semblables[0] if len(semblables) == 1 else "",
             )
         )
+        # Une clé retirée est inoffensive ; une clé renommée perd la valeur des fils en cours.
+        if len(semblables) == 1 and sum(a.cles[x].type_texte == cle.type_texte for x in retirees) == 1:
+            constats[-1].gravite = BLOQUANT
     for nom in sorted(set(a.cles) & set(b.cles)):
         avant, apres = a.cles[nom], b.cles[nom]
         endroit = Endroit(b.fichier, apres.ligne, cle=nom, graphe=nouveau.nom)
@@ -344,7 +428,7 @@ def comparer_etats(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
 
 # =========================================================================== nouveau ou hérité
 
-DISCRIMINANTS = ("outil", "appel", "classe", "valeur", "regle", "paquet")
+DISCRIMINANTS = ("outil", "appel", "classe", "valeur", "regle", "paquet", "empreinte")
 
 
 def _discriminant(c: Constat) -> str:

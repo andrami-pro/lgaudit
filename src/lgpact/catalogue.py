@@ -124,8 +124,12 @@ REGLES: list[Regle] = [
         "mais n'a pu être rattaché à aucun nœud, donc à aucune règle de rejeu ; et « outil non vérifié », "
         "quand un outil déclaré `approbation = true` ou `idempotent = false` passe par un appel que lgpact "
         "ne sait pas trancher (liste d'outils ou filtre par nom illisible, `interrupt()` dans une branche, "
-        "corps de l'outil hors du projet). Il passe en bloquant par "
-        '`[gravites] LGA003 = "bloquant"` pour qu\'une CI refuse un audit partiel.',
+        "corps de l'outil hors du projet). C'est un avertissement, sauf dans deux cas où une porte "
+        "ouverte serait un faux vert, et où il bloque : un fichier de l'agent n'a pas pu être lu (syntaxe "
+        "refusée par le Python qui lance lgpact, fichier trop gros) ; ou, dans `lgpact diff`, un graphe "
+        "n'est plus lisible en entier et des nœuds de la base ne s'y retrouvent pas. "
+        '`[gravites] LGA003 = "bloquant"` le fait bloquer dans tous les cas, pour qu\'une CI refuse un '
+        "audit partiel.",
         "Vérifier cette partie à la main (effets de bord avant `interrupt()`, checkpointer, rétention), "
         "ou l'écrire avec `StateGraph` pour que lgpact la lise. Pour un checkpointer non identifié : "
         "annoter le paramètre avec sa classe (`PostgresSaver`, `InMemorySaver`) ou le construire dans une "
@@ -151,13 +155,15 @@ REGLES: list[Regle] = [
     Regle(
         "LGA102",
         "Clé d'état supprimée ou renommée",
-        AVERTISSEMENT,
+        AVERTISSEMENT,  # bloquant quand la clé est renommée (comparaison.comparer_etats)
         "Les points de reprise existants contiennent encore cette clé ; le code ne la connaît plus.",
         "Supprimer une clé est compatible pour LangGraph : un fil repris ignore l'ancienne valeur, et le "
         "graphe continue (documentation « Graph migrations », vérifié avec LangGraph 1.3.3). Le risque est le "
         "renommage, vu comme une suppression suivie d'un ajout : la valeur des fils en cours reste sous "
-        "l'ancien nom, et un nœud qui lit la nouvelle clé la trouve vide. D'où un avertissement par défaut ; "
-        "passez la règle en `bloquant` dans `[gravites]` si vos nœuds lisent des clés sans valeur par défaut.",
+        "l'ancien nom, et un nœud qui lit la nouvelle clé la trouve vide ou échoue (`KeyError`). D'où un "
+        "avertissement pour une clé retirée, et un constat bloquant pour une clé renommée : une seule clé "
+        "retirée et une seule clé ajoutée du même type. Si ce n'est pas un renommage, posez une dérogation ; "
+        "`[gravites]` fixe une gravité unique pour les deux cas.",
         "Ajouter la nouvelle clé à côté de l'ancienne, lire les deux pendant la transition, puis retirer "
         "l'ancienne quand plus aucun fil ne l'utilise. `lgpact migrate --base REF` écrit la clé à redéclarer.",
         "Si une information a été renommée, les conversations en cours peuvent la perdre.",

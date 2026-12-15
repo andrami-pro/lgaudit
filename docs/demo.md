@@ -42,7 +42,7 @@ Le scénario : un agent de remboursement de frais en production, avec des demand
 lgpact diff --base main --head cassante demo/scenario_migration/depot --sans-reseau
 ```
 
-« Quelqu'un renomme `valider` en `approuver` et supprime la clé `commentaire`. lgpact compare les deux révisions, sans toucher à l'arbre de travail : **LGA101** (il a même reconnu le renommage) et **LGA102**, porte fermée. Les demandes en attente de validation ne pourraient plus reprendre. »
+« Quelqu'un renomme `valider` en `approuver` et supprime la clé `commentaire`. lgpact compare les deux révisions, sans toucher à l'arbre de travail : **LGA101** (il a même reconnu le renommage) ferme la porte, **LGA102** avertit pour la clé retirée. Les demandes en attente de validation ne pourraient plus reprendre. »
 
 ```bash
 lgpact diff --base main --head additive demo/scenario_migration/depot --sans-reseau

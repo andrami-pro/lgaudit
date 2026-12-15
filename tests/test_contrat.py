@@ -44,8 +44,8 @@ app = g.compile(checkpointer={PG})
 
 CONTRAT = """
 [contrat]
-agent = "sql-rh"
-objectif = "Répondre aux gestionnaires RH."
+agent = "notes-de-frais"
+objectif = "Répondre aux questions sur les notes de frais."
 duree_fil_jours = 30
 
 [[contrat.effets]]
@@ -84,7 +84,7 @@ def test_contrat_lu_dans_lgpact_toml(tmp_path):
     config = charger(tmp_path)
     contrat = config.contrat
     assert not config.erreurs
-    assert contrat.agent == "sql-rh" and contrat.duree_fil_jours == 30
+    assert contrat.agent == "notes-de-frais" and contrat.duree_fil_jours == 30
     assert [e.appel for e in contrat.effets] == ["entrepot.lancer", "archive.pousser"]
     lancer, pousser = contrat.effets
     assert (lancer.approbation, lancer.idempotent, lancer.sensible) == (None, None, True)
@@ -98,7 +98,7 @@ def test_contrat_lu_dans_lgpact_toml(tmp_path):
 def test_contrat_lu_dans_pyproject(tmp_path):
     ecrire(tmp_path, {"pyproject.toml": CONTRAT.replace("contrat", "tool.lgpact.contrat")})
     contrat = charger(tmp_path).contrat
-    assert contrat.agent == "sql-rh" and len(contrat.effets) == 2
+    assert contrat.agent == "notes-de-frais" and len(contrat.effets) == 2
 
 
 def test_sans_table_contrat_pas_de_contrat(tmp_path):

@@ -144,14 +144,6 @@ def observer(projet: Projet, config: Configuration) -> Observation:
                 if cle.nom not in vues and h.est_donnee_personnelle(cle.nom, config.cles_sensibles):
                     vues.add(cle.nom)
                     obs.cles_personnelles.append((cle.nom, f"{g.etat.nom}, {g.etat.fichier}:{cle.ligne}"))
-        if g.inconnu:
-            obs.non_lus.append(
-                t(
-                    f"{g.fichier}:{g.ligne} · graphe « {g.nom} » : une partie des nœuds ou des arêtes n'a pas pu "
-                    "être résolue.",
-                    f"{g.fichier}:{g.ligne} · graph “{g.nom}”: some nodes or edges could not be resolved.",
-                )
-            )
         if g.etat and g.etat.inconnu:
             obs.non_lus.append(
                 t(
@@ -164,7 +156,6 @@ def observer(projet: Projet, config: Configuration) -> Observation:
     obs.outils = observer_outils(projet, config, obs)
     for c in regles_non_audite(projet):
         obs.non_lus.append(f"{c.endroit.texte()} · {c.message} (LGA003)")
-    obs.non_lus += [t(f"fichier non lu : {e}", f"file not read: {e}") for e in projet.erreurs_lecture]
     obs.non_lus = list(dict.fromkeys(obs.non_lus))
     return obs
 
