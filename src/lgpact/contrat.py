@@ -17,8 +17,14 @@ from pathlib import Path
 from lgpact import heuristiques as h
 from lgpact.config import Configuration, lire_table, sans_arguments
 from lgpact.dependances import versions_epinglees
-from lgpact.modele import Projet
-from lgpact.regles import noeuds_sans_approbation, regles_non_audite
+from lgpact.modele import EffetDeBord, Projet
+from lgpact.regles import (
+    approbation_de_l_execution,
+    effets_de_l_outil,
+    executions,
+    noeuds_sans_approbation,
+    regles_non_audite,
+)
 
 OBSERVE = "observé dans le code"
 A_CONFIRMER = "à confirmer par l'équipe"
@@ -40,7 +46,22 @@ class EffetObserve:
 
 
 @dataclass
+class OutilObserve:
+    """Un outil du projet dont le corps contient un effet de bord."""
+
+    nom: str
+    fichier: str
+    ligne: int
+    effets: list[EffetDeBord] = field(default_factory=list)  # un par appel distinct
+    executants: list[str] = field(default_factory=list)  # nœuds qui l'exécutent, à coup sûr
+    approuve: bool | None = None  # None : aucun nœud rattaché, ou un appel indécidable
+    cle_visible: bool = True
+    declare: bool = False  # déclaré par `outil = "…"`, ou tous ses effets le sont par `appel`
+
+
+@dataclass
 class Observation:
+    outils: list[OutilObserve] = field(default_factory=list)
     effets: list[EffetObserve] = field(default_factory=list)
     cles_personnelles: list[tuple[str, str]] = field(default_factory=list)  # (clé, « Etat, fichier:ligne »)
     cles_etat: set[str] = field(default_factory=set)
@@ -61,10 +82,10 @@ def observer(projet: Projet, config: Configuration) -> Observation:
     for g in projet.graphes:
         sans_validation = noeuds_sans_approbation(g)
         for nom, noeud in g.noeuds.items():
-            if noeud.outils:
+            if noeud.outils and noeud.outils_noms is None:
                 obs.non_lus.append(
-                    f"{noeud.fichier}:{noeud.ligne} · nœud d'outils « {nom} » (ToolNode) : les outils ne sont "
-                    "pas lus, leurs effets de bord sont à déclarer à la main."
+                    f"{noeud.fichier}:{noeud.ligne} · nœud d'outils « {nom} » (ToolNode) : la liste de ses "
+                    "outils n'a pas pu être lue, leurs effets de bord sont à déclarer à la main."
                 )
             if noeud.sous_graphe:
                 obs.non_lus.append(
@@ -102,11 +123,58 @@ def observer(projet: Projet, config: Configuration) -> Observation:
                 f"{g.etat.fichier}:{g.etat.ligne} · l'état `{g.etat.nom}` n'a pas pu être lu entièrement : "
                 "des clés personnelles peuvent manquer."
             )
+    obs.outils = observer_outils(projet, config, obs)
     for c in regles_non_audite(projet):
         obs.non_lus.append(f"{c.endroit.texte()} · {c.message} (LGA003)")
     obs.non_lus += [f"fichier non lu : {e}" for e in projet.erreurs_lecture]
     obs.non_lus = list(dict.fromkeys(obs.non_lus))
     return obs
+
+
+def observer_outils(projet: Projet, config: Configuration, obs: Observation) -> list[OutilObserve]:
+    """Les outils du projet dont le corps contient un effet de bord, avec les nœuds qui les exécutent."""
+    contrat = config.contrat
+    sites = executions(projet)
+    observes: list[OutilObserve] = []
+    for nom, outil in projet.outils.items():
+        effets = effets_de_l_outil(projet, nom)
+        if not effets:
+            continue
+        distincts: dict[str, EffetDeBord] = {}
+        for e in effets:
+            distincts.setdefault(appel_contrat(e.appel), e)
+        certains = [x for x in sites if x.site.possible(nom) is True]
+        possibles = [x for x in sites if x.site.possible(nom) is None]
+        verdicts = [approbation_de_l_execution(x) for x in certains]
+        if any(v is False for v in verdicts):
+            approuve: bool | None = False
+        elif not certains or any(v is None for v in verdicts):
+            approuve = None
+        else:
+            # Un appel dont l'outil n'a pas pu être identifié, et sans validation : on ne conclut pas.
+            approuve = True if all(approbation_de_l_execution(x) is True for x in possibles) else None
+        fonction = outil.fonction
+        observes.append(
+            OutilObserve(
+                nom,
+                outil.fichier,
+                outil.ligne,
+                list(distincts.values()),
+                sorted({x.noeud for x in certains}),
+                approuve,
+                cle_visible=bool(
+                    fonction and (fonction.idempotence or all(e.cle == "passee" for e in effets))
+                ),
+                declare=bool(contrat and (contrat.outil(nom) or all(e.declare for e in effets))),
+            )
+        )
+    for x in sites:
+        if not x.site.connus:
+            obs.non_lus.append(
+                f"{x.fichier}:{x.site.ligne} · nœud « {x.noeud} » : il exécute un outil que lgpact n'a pas pu "
+                f"identifier ({x.site.raison or 'outil choisi à l’exécution'})."
+            )
+    return observes
 
 
 # =========================================================================== écriture du TOML
@@ -144,6 +212,50 @@ def bloc_effet(e: EffetObserve, prefixe: str = "") -> list[str]:
         lignes.append(
             f"# idempotent = false  # {OBSERVE} : aucune clé d'idempotence passée à l'appel ; {A_CONFIRMER} "
             "(false exige une clé pour LGA203, true en dispense)"
+        )
+    lignes.append(f"# sensible = true  # {A_CONFIRMER} (lu, vérifié par aucune règle)")
+    return lignes
+
+
+def bloc_outil(o: OutilObserve, prefixe: str = "") -> list[str]:
+    vus = ", ".join(
+        f"{e.categorie} : `{appel_contrat(e.appel)}`" + (f" via `{e.via}`" if e.via else "") for e in o.effets
+    )
+    ou = f"Outil défini dans {o.fichier}:{o.ligne}"
+    ou += (
+        " ; exécuté par " + ", ".join(f"« {n} »" for n in o.executants)
+        if o.executants
+        else " ; aucun nœud rattaché"
+    )
+    lignes = [
+        f"[[{prefixe}contrat.effets]]",
+        f"outil = {chaine(o.nom)}  # {OBSERVE} ({vus})",
+        f"description = {chaine(ou)}  # {A_CONFIRMER} : dire ce que fait l'outil",
+    ]
+    if o.approuve:
+        lignes.append(
+            f"approbation = true  # {OBSERVE} : une interruption précède chaque appel qui peut exécuter "
+            f"cet outil ; {A_CONFIRMER}"
+        )
+    elif o.approuve is False:
+        lignes.append(
+            f"# approbation = false  # {OBSERVE} : un nœud l'exécute sans interruption avant ; {A_CONFIRMER} "
+            "(false dispense l'outil de LGA204, true l'exige)"
+        )
+    else:
+        lignes.append(
+            f"# approbation = true  # {A_CONFIRMER} : lgpact n'a pas pu dire si une interruption précède "
+            "toujours cet outil (true l'exige : LGA204 le vérifie, ou LGA003 dit qu'il n'a pas pu)"
+        )
+    if o.cle_visible:
+        lignes.append(
+            f"idempotent = false  # {OBSERVE} : clé d'idempotence passée aux appels de l'outil, donc "
+            f"attendue ; {A_CONFIRMER}"
+        )
+    else:
+        lignes.append(
+            f"# idempotent = false  # {OBSERVE} : aucune clé d'idempotence passée aux appels de l'outil ; "
+            f"{A_CONFIRMER} (false exige une clé pour LGA203, true en dispense)"
         )
     lignes.append(f"# sensible = true  # {A_CONFIRMER} (lu, vérifié par aucune règle)")
     return lignes
@@ -193,6 +305,15 @@ def proposer(projet: Projet, config: Configuration, prefixe: str = "") -> str:
         s += ["", f"# Aucun effet de bord reconnu dans les nœuds ; {A_CONFIRMER}."]
     for e in obs.effets:
         s += ["", *bloc_effet(e, prefixe)]
+    if obs.outils:
+        s += [
+            "",
+            '# Outils : un effet se déclare aussi par le nom de l\'outil qui le porte (`outil = "…"`). '
+            "C'est ce qui",
+            "# distingue les outils qu'un même `tool.invoke(...)` exécute.",
+        ]
+    for o in obs.outils:
+        s += ["", *bloc_outil(o, prefixe)]
 
     # ------------------------------------------------------------ données
     s += ["", f"[{prefixe}contrat.donnees]"]
@@ -341,14 +462,20 @@ def ecarts(projet: Projet, config: Configuration) -> str:
     obs = observer(projet, config)
     prefixe = "tool.lgpact." if config.source.endswith("pyproject.toml") else ""
     nouveaux = [e for e in obs.effets if not e.declare]
-    disparus = [e for e in contrat.effets if e.appel not in projet.appels_declares]
+    outils_nouveaux = [o for o in obs.outils if not o.declare]
+    disparus = [
+        e
+        for e in contrat.effets
+        if (e.appel and e.appel not in projet.appels_declares)
+        or (e.outil and e.outil not in projet.outils and e.outil not in projet.outils_cites)
+    ]
     declarees = contrat.donnees.cles_personnelles
     cles_nouvelles = [(nom, ou) for nom, ou in obs.cles_personnelles if nom not in (declarees or [])]
     cles_disparues = [nom for nom in declarees or [] if nom not in obs.cles_etat]
     suites = suites_trouvees(projet)
     suite_a_declarer = next(iter(suites), "") if not contrat.evaluation.suite else ""
     s = [f"Contrat de « {contrat.agent or Path(projet.racine).name} » ({config.source}) comparé au code", ""]
-    if not (nouveaux or disparus or cles_nouvelles or cles_disparues or suite_a_declarer):
+    if not (nouveaux or outils_nouveaux or disparus or cles_nouvelles or cles_disparues or suite_a_declarer):
         s.append(
             f"Aucun écart : {len(contrat.effets)} effet(s) déclaré(s), tous retrouvés dans le code ; aucun "
             "effet ni clé personnelle en plus."
@@ -357,9 +484,17 @@ def ecarts(projet: Projet, config: Configuration) -> str:
         s += [f"Effets nouveaux, dans le code mais absents du contrat ({len(nouveaux)}, LGA701) :", ""]
         for e in nouveaux:
             s += [*bloc_effet(e, prefixe), ""]
+    if outils_nouveaux:
+        s += [
+            f"Outils à effet de bord que le contrat ne déclare pas, ni par `outil` ni par leurs appels "
+            f"({len(outils_nouveaux)}) :",
+            "",
+        ]
+        for o in outils_nouveaux:
+            s += [*bloc_outil(o, prefixe), ""]
     if disparus:
         s.append(f"Effets disparus, déclarés mais introuvables dans le code ({len(disparus)}, LGA702) :")
-        s += [f"  - {e.appel}" + (f" ({e.description})" if e.description else "") for e in disparus]
+        s += [f"  - {e.nom}" + (f" ({e.description})" if e.description else "") for e in disparus]
         s.append("")
     if cles_nouvelles:
         s.append(

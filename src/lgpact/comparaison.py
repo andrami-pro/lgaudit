@@ -15,6 +15,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from lgpact.catalogue import PAR_CODE
+from lgpact.config import sans_arguments
 from lgpact.modele import END, START, Endroit, Graphe, Projet
 from lgpact.regles import Constat, constat
 
@@ -55,27 +57,51 @@ def revision(chemin: Path, ref: str) -> Iterator[Path]:
 
 
 def apparier(base: Projet, tete: Projet) -> tuple[list[tuple[Graphe, Graphe]], list[Graphe]]:
-    """Associe chaque graphe de la base à son équivalent dans la tête. Renvoie (paires, graphes disparus)."""
+    """Associe chaque graphe de la base à son équivalent dans la tête. Renvoie (paires, graphes disparus).
+
+    Un graphe se reconnaît à son fichier, sa portée et sa variable (`ident`). Plusieurs fichiers peuvent
+    définir un graphe du même nom (`agent_builder`) : le nom seul ne suffit jamais quand le fichier
+    tranche. À défaut d'identité exacte, dans l'ordre : même fichier et même nom (par position), seul
+    graphe déplacé du fichier (variable renommée), même nom dans un autre fichier s'il est unique des
+    deux côtés (fichier déplacé), puis le dernier graphe restant de chaque côté.
+    """
     restants = {g.ident: g for g in tete.graphes}
-    paires: list[tuple[Graphe, Graphe]] = []
+    liens: dict[str, Graphe] = {}
     orphelins: list[Graphe] = []
+
+    def lier(ancien: Graphe, nouveau: Graphe) -> None:
+        liens[ancien.ident] = nouveau
+        del restants[nouveau.ident]
+        if ancien in orphelins:
+            orphelins.remove(ancien)
+
     for g in base.graphes:
         if g.ident in restants:
-            paires.append((g, restants.pop(g.ident)))
+            lier(g, restants[g.ident])
         else:
             orphelins.append(g)
-    encore: list[Graphe] = []
-    for g in orphelins:
+    for fichier, nom in dict.fromkeys((g.fichier, g.nom) for g in orphelins):
+        anciens = sorted(
+            (g for g in orphelins if (g.fichier, g.nom) == (fichier, nom)), key=lambda g: g.ligne
+        )
+        nouveaux = sorted(
+            (t for t in restants.values() if (t.fichier, t.nom) == (fichier, nom)), key=lambda t: t.ligne
+        )
+        for ancien, nouveau in zip(anciens, nouveaux, strict=False):
+            lier(ancien, nouveau)
+    for fichier in dict.fromkeys(g.fichier for g in orphelins):
+        anciens = [g for g in orphelins if g.fichier == fichier]
+        nouveaux = [t for t in restants.values() if t.fichier == fichier]
+        if len(anciens) == 1 and len(nouveaux) == 1:
+            lier(anciens[0], nouveaux[0])
+    for g in list(orphelins):
         meme_nom = [t for t in restants.values() if t.nom == g.nom]
-        if len(meme_nom) == 1:
-            paires.append((g, meme_nom[0]))
-            del restants[meme_nom[0].ident]
-        else:
-            encore.append(g)
-    if len(encore) == 1 and len(restants) == 1:
-        paires.append((encore[0], next(iter(restants.values()))))
-        encore = []
-    return paires, encore
+        if len(meme_nom) == 1 and sum(1 for o in orphelins if o.nom == g.nom) == 1:
+            lier(g, meme_nom[0])
+    if len(orphelins) == 1 and len(restants) == 1:
+        lier(orphelins[0], next(iter(restants.values())))
+    paires = [(g, liens[g.ident]) for g in base.graphes if g.ident in liens]
+    return paires, orphelins
 
 
 # =========================================================================== types
@@ -131,21 +157,42 @@ def comparer(base: Projet, tete: Projet) -> list[Constat]:
                     f"Le graphe « {g.nom} » a disparu : son nœud « {nom} » n'existe plus pour les fils en cours.",
                     Endroit(noeud.fichier, noeud.ligne, noeud=nom, graphe=g.nom),
                     revision="base",
+                    graphe_base=g.ident,
                 )
             )
     for ancien, nouveau in paires:
-        constats += comparer_graphes(ancien, nouveau)
+        propres = comparer_graphes(ancien, nouveau)
+        for c in propres:
+            # Le nom d'un graphe n'est pas unique dans un projet : son identité suit le constat.
+            c.details.update(graphe_ident=nouveau.ident, graphe_base=ancien.ident)
+        constats += propres
     return constats
+
+
+def noeuds_renommes(ancien: Graphe, nouveau: Graphe) -> dict[str, str]:
+    """Les nœuds disparus qu'un nœud ajouté remplace : ancien nom -> nouveau nom.
+
+    Un nœud est « renommé » quand un nœud ajouté exécute la même fonction (même nom, ou même corps
+    sous un autre nom). C'est la seule déduction de renommage : `diff`, `migrate` et l'origine des
+    constats (nouveau ou hérité) la partagent.
+    """
+    ajoutes = sorted(set(nouveau.noeuds) - set(ancien.noeuds))
+    renommes: dict[str, str] = {}
+    for nom in sorted(set(ancien.noeuds) - set(nouveau.noeuds)):
+        candidats = [a for a in ajoutes if meme_fonction(ancien.noeuds[nom], nouveau.noeuds[a])]
+        if candidats:
+            renommes[nom] = candidats[0]
+    return renommes
 
 
 def comparer_graphes(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
     constats: list[Constat] = []
     # Si la tête ajoute des nœuds de façon illisible, un nœud « disparu » existe peut-être encore.
     if not nouveau.inconnu:
-        ajoutes = set(nouveau.noeuds) - set(ancien.noeuds)
+        renommes = noeuds_renommes(ancien, nouveau)
         for nom in sorted(set(ancien.noeuds) - set(nouveau.noeuds)):
             noeud = ancien.noeuds[nom]
-            renomme = [a for a in sorted(ajoutes) if meme_fonction(noeud, nouveau.noeuds[a])]
+            renomme = [renommes[nom]] if nom in renommes else []
             suite = f" (renommé en « {renomme[0]} » ?)" if renomme else ""
             pause = (
                 " Des fils peuvent être en pause sur ce nœud (interruption)."
@@ -257,4 +304,73 @@ def comparer_etats(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
     return constats
 
 
-__all__ = ["END", "ErreurGit", "comparer", "revision"]
+# =========================================================================== nouveau ou hérité
+
+DISCRIMINANTS = ("outil", "appel", "classe", "valeur", "regle", "paquet")
+
+
+def _discriminant(c: Constat) -> str:
+    """Ce qui distingue deux constats de la même règle au même endroit, sans numéro de ligne."""
+    for cle in DISCRIMINANTS:
+        valeur = c.details.get(cle)
+        if isinstance(valeur, str) and valeur:
+            return sans_arguments(valeur)
+    cles = c.details.get("cles")
+    return ",".join(sorted(cles)) if isinstance(cles, list) else ""
+
+
+def _noms(c: Constat) -> set[str]:
+    """Les noms de nœud du constat : le sien, et ceux que la même fonction porte aussi (alias)."""
+    cycle = c.details.get("noeuds", [])  # LGA401, LGA405 : la boucle entière, quel que soit le nœud cité
+    return {n for n in [c.endroit.noeud, *c.details.get("alias", []), *cycle] if n}
+
+
+def marquer_origines(
+    tete: list[Constat], base: list[Constat], projet_base: Projet, projet_tete: Projet
+) -> None:
+    """Marque chaque constat de la tête « nouveau » ou « herite » (déjà présent dans la base).
+
+    Deux constats sont le même quand ils ont la même règle, le même fichier, le même nœud (ou l'un
+    de ses noms : un nœud renommé ou gardé sous son ancien nom reste le même), la même clé et le
+    même appel. Le numéro de ligne ne compte pas. Un constat de compatibilité (LGA1xx) est nouveau
+    par définition. Un constat qui bloque dans la tête alors qu'il ne bloquait pas dans la base
+    (avertissement, ou dérogation retirée par le code) est nouveau : c'est ce changement qui le
+    rend bloquant.
+    """
+    paires, _ = apparier(projet_base, projet_tete)
+    renommes: dict[tuple[str, str], str] = {}
+    deplaces: dict[str, str] = {}
+    for ancien, nouveau in paires:
+        if ancien.fichier != nouveau.fichier:
+            deplaces[ancien.fichier] = nouveau.fichier
+        for avant, apres in noeuds_renommes(ancien, nouveau).items():
+            for fichier in {ancien.fichier, ancien.noeuds[avant].fichier}:
+                renommes[(fichier, avant)] = apres
+    connus: dict[tuple, list[dict]] = {}
+    for c in base:
+        fichier = c.endroit.fichier
+        noms = {renommes.get((fichier, n), n) for n in _noms(c)}
+        cle = (c.code, deplaces.get(fichier, fichier), c.endroit.cle, _discriminant(c))
+        connus.setdefault(cle, []).append({"noms": noms, "bloque": c.bloque, "pris": False})
+    for c in tete:
+        if PAR_CODE[c.code].comparaison:
+            c.origine = "nouveau"
+            continue
+        noms = _noms(c)
+        cle = (c.code, c.endroit.fichier, c.endroit.cle, _discriminant(c))
+        candidats = [
+            x for x in connus.get(cle, []) if not x["pris"] and (noms & x["noms"] or not (noms or x["noms"]))
+        ]
+        # D'abord un constat de même gravité : un bloquant hérité ne « couvre » pas un avertissement.
+        candidats.sort(key=lambda x: x["bloque"] != c.bloque)
+        if not candidats:
+            c.origine = "nouveau"
+            continue
+        candidats[0]["pris"] = True
+        aggrave = c.bloque and not candidats[0]["bloque"]
+        c.origine = "nouveau" if aggrave else "herite"
+        if aggrave:
+            c.details["aggrave"] = True
+
+
+__all__ = ["END", "ErreurGit", "comparer", "marquer_origines", "noeuds_renommes", "revision"]

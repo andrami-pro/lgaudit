@@ -5,30 +5,44 @@ description: Accompagne un changement sur un agent LangGraph sous contrat (nouve
 
 # Changer un agent sans casser ce qui tourne
 
-Ordre fixe : contrat, code, évaluations, porte.
+Ordre fixe : contrat, code, fils en pause, évaluations, clôture. La base de comparaison est la branche où vit le contrat (`origin/main` en général ; sinon nomme-la).
 
 ## 1. Dire ce qui change, dans le contrat d'abord
 
-- **Nouvel effet** (outil ou appel qui écrit, envoie, paie, ou lit en étant facturé) : ajoute son bloc `[[contrat.effets]]` et fais décider `approbation` et `idempotent` par l'utilisateur avant d'écrire l'appel.
-- **Nouvelle donnée de personne dans l'état**, y compris recopiée (requête générée, valeur passée à `interrupt()`) : ajoute la clé à `cles_personnelles`.
+- **Nouvel outil ou appel qui agit** (écrit, envoie, paie, supprime, ou lit en étant facturé) : ajoute son bloc `[[contrat.effets]]`, par `outil = "<nom>"` quand le projet exécute ses outils par un appel générique, sinon par `appel`. Fais décider `approbation` et `idempotent` par l'utilisateur avant d'écrire le code ; pour une action irréversible, recommande `approbation = true`.
+- **Nouvelle donnée de personne dans l'état** : ajoute la clé à `cles_personnelles`.
 - **Rien de tout cela** : le contrat ne bouge pas, dis-le.
+
+Fais un commit du contrat seul : `lgpact contract` doit alors signaler l'effet comme déclaré mais introuvable. C'est la preuve que le contrat précède le code.
 
 ## 2. Écrire le changement
 
-Les règles de construction sont celles de la skill `lgpact-create`, section 4. Vérifie l'API dans la documentation officielle (MCP `docs-langchain`) pour toute capacité que le projet n'utilisait pas encore, à la version installée.
+- Le code ajouté suit les règles de construction de la skill `lgpact-create`, section 4 (effet dans un nœud distinct après l'interruption, clé d'idempotence, contrôles rejoués), même si le code existant ne les suit pas. Ne réécris pas l'existant sans accord ; signale l'écart.
+- Un outil soumis à validation ne doit pas pouvoir être appelé par un chemin sans revue : vérifie les autres graphes du projet qui partagent la même liste d'outils.
+- API : la documentation officielle décrit la version actuelle. Si le projet épingle une version plus ancienne, le code source du paquet installé fait foi ; n'utilise que ce que cette version expose.
 
 ## 3. Protéger les fils en pause
 
-`lgpact diff --base origin/main`. Si un nœud a été renommé ou supprimé, ou une clé d'état retirée :
+`lgpact diff --base <base>`. La porte ne se ferme que sur les constats bloquants nouveaux ; les hérités sont listés à part. Si un nœud a été renommé ou supprimé, ou une clé d'état retirée :
 
-- `lgpact migrate --base origin/main` écrit les fragments à remettre (ancien nom gardé comme nœud, clé redéclarée) et la dérogation datée. Applique-les avec l'accord de l'utilisateur, puis relance `diff` : la porte doit s'ouvrir.
-- Type resserré ou réducteur changé : pas de migration automatique. Explique le risque sur les fils en cours et propose soit d'attendre leur fin, soit d'écrire une migration des checkpoints.
-- Si aucun fil ne peut être en pause (pas de checkpointer persistant, ou service pas encore en production), dis-le et propose une dérogation justifiée plutôt qu'une migration inutile.
+- `lgpact migrate --base <base>` écrit les fragments à remettre et la dérogation datée. **Relis la proposition avant de l'appliquer** : bon fichier, fonction qui existe dans la version actuelle, pas de nœud déjà déclaré sous ce nom. Si elle est fausse, écris la migration à la main sur le même principe (ancien nom gardé comme nœud sur la fonction actuelle) et signale le défaut.
+- La dérogation est signée par l'équipe (`auteur`) et vise le fichier et le nœud, pas un nom seul.
+- Type resserré ou réducteur changé : pas de migration automatique. Explique le risque et propose d'attendre la fin des fils ou d'écrire une migration des checkpoints.
+- Si aucun fil ne peut être en pause (pas de checkpointer persistant, ou service pas encore en production), propose une dérogation justifiée plutôt qu'une migration inutile.
 
 ## 4. Mettre les évaluations à niveau
 
-Un effet nouveau ou modifié demande ses tâches (skill `lgpact-eval`, matrice du contrat). Relance la suite : une tâche qui passait et ne passe plus se lit en entier avant toute correction.
+Ajoute à `evals/MATRICE.md` les lignes de l'effet nouveau ou modifié (skill `lgpact-eval`) et construis-les si Docker et une clé de modèle sont disponibles. Sinon les lignes restent « en attente » : le changement peut se clore, mais dis-le explicitement, l'avertissement « effet sans évaluation » reste ouvert.
 
-## 5. Fermer
+## 5. Clore
 
-`lgpact contract` ne doit montrer aucun écart entre le contrat et le code ; `lgpact diff` ouvert ; tests verts. Montre les trois sorties. Dans la demande de fusion : ce qui a changé dans le contrat, la migration appliquée, la date de retrait de l'ancien nom.
+Montre les sorties telles quelles :
+
+- `lgpact diff` : aucun constat bloquant nouveau ;
+- `lgpact contract` : aucun écart nouveau par rapport à la base ;
+- `lgpact migrate` : rien à migrer ;
+- les tests du projet, ou la raison pour laquelle ils n'ont pas tourné.
+
+Puis **casse volontairement** le changement dans une copie (effet avant l'interruption, chemin qui évite la validation, clé retirée) et vérifie que la porte se ferme. Si elle reste ouverte, le contrat ne décrit pas le code.
+
+Dans la demande de fusion : ce qui a changé dans le contrat, la migration appliquée et sa date de retrait, les lignes de la matrice encore en attente.

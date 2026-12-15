@@ -139,7 +139,7 @@ def test_noeud_renomme_ajoute_sous_la_forme_add_node_fonction(tmp_path):
     assert 'g.add_node("executer", lancer)  # ancien nom de « lancer »' in python
     assert 'g.add_edge("executer", END)' in python
     assert "2027-01-14" in document and "durée par défaut" in document  # sans contrat : 30 jours
-    assert 'endroit = "executer"' in blocs(document, "toml")[0]
+    assert 'endroit = "agent.py:executer"' in blocs(document, "toml")[0]
     assert reverifier(tmp_path, document) == []
 
 

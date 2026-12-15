@@ -6,6 +6,7 @@ Code de sortie : 0 porte ouverte, 1 porte fermée, 2 erreur d'usage.
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import sys
 import textwrap
@@ -83,6 +84,13 @@ def analyseur() -> argparse.ArgumentParser:
     diff = sous.add_parser("diff", help="comparer deux révisions git (règles de compatibilité)")
     diff.add_argument("--base", required=True, metavar="REF", help="révision de référence (ex. origin/main)")
     diff.add_argument("--head", metavar="REF", help="révision comparée (défaut : arbre de travail)")
+    diff.add_argument(
+        "--gate",
+        choices=["new", "all"],
+        default="new",
+        help="ce qui ferme la porte : new, les constats bloquants que ce changement introduit (défaut) ; "
+        "all, tout constat bloquant, y compris ceux déjà présents dans la base",
+    )
     options_communes(diff)
     contract = sous.add_parser(
         "contract", help="proposer le contrat d'un projet existant, ou comparer le contrat au code"
@@ -184,39 +192,57 @@ def commande_check(args) -> Resultat:
 
 
 def commande_diff(args) -> Resultat:
-    from lgpact.comparaison import ErreurGit, comparer, revision
+    from contextlib import ExitStack
+
+    from lgpact.comparaison import ErreurGit, comparer, marquer_origines, revision
     from lgpact.projet import lire_projet
 
     racine = Path(args.chemin)
     if not racine.is_dir():
         raise ErreurUsage(f"dossier introuvable : {racine}")
     config = charger_config(args, racine)
+    limites: list[str] = []
     try:
-        with revision(racine, args.base) as dossier_base:
-            base = lire_projet(dossier_base, config)
-            base.racine = str(racine.resolve())
-        if args.head:
-            with revision(racine, args.head) as dossier_tete:
-                if (
-                    not args.config
-                ):  # la configuration (dérogations comprises) est celle de la révision comparée
+        with ExitStack() as pile:
+            if args.head:
+                dossier_tete = pile.enter_context(revision(racine, args.head))
+                if not args.config:
+                    # La configuration (contrat et dérogations compris) est celle de la révision comparée.
                     config = charger_config(args, dossier_tete)
                 tete = lire_projet(dossier_tete, config)
-                limites: list[str] = []
-                constats = comparer(base, tete) + auditer(tete, config)
-                if not args.sans_dependances:
-                    from lgpact.dependances import verifier
+                nom_tete = args.head
+            else:
+                dossier_tete = racine
+                tete, limites = lire(racine, config, args)
+                nom_tete = revision_git(racine)
+            audit_tete = auditer(tete, config)
+            dossier_base = pile.enter_context(revision(racine, args.base))
+            # La base est lue et auditée avec la configuration de la tête : un constat est « hérité »
+            # quand les règles d'aujourd'hui le trouvent déjà dans le code d'hier.
+            config_base = copy.deepcopy(config)
+            base = lire_projet(dossier_base, config_base)
+            audit_base = auditer(base, config_base)
+            if not args.sans_dependances:
+                from lgpact.dependances import verifier
 
-                    constats += verifier(tete, sans_reseau=args.sans_reseau)
+                dependances = verifier(tete, sans_reseau=args.sans_reseau)
+                audit_tete += dependances
+                if memes_fichiers(
+                    dossier_base, dossier_tete, base.fichiers_dependances, tete.fichiers_dependances
+                ):
+                    audit_base += copy.deepcopy(dependances)  # mêmes dépendances : mêmes avis de sécurité
+                else:
+                    audit_base += verifier(base, sans_reseau=args.sans_reseau)
+            constats = finaliser(comparer(base, tete) + audit_tete, config)
+            marquer_origines(constats, finaliser(audit_base, config_base), base, tete)
             tete.racine = str(racine.resolve())
-            nom_tete = args.head
-        else:
-            tete, limites = lire(racine, config, args)
-            constats = comparer(base, tete) + constats_audit(tete, config, args)
-            nom_tete = revision_git(racine)
     except ErreurGit as erreur:
         raise ErreurUsage(f"git : {erreur}") from erreur
-    constats = finaliser(constats, config)
+    if args.importer:
+        limites.append(
+            "--import complète l'arbre de travail, pas la révision de référence : un constat sur un nœud "
+            "lu seulement par l'import est marqué nouveau."
+        )
     return Resultat(
         tete,
         constats,
@@ -229,7 +255,18 @@ def commande_diff(args) -> Resultat:
         limites=limites,
         fichier_defaut=fichier_defaut(tete),
         contrat=config.contrat is not None,
+        porte="tous" if args.gate == "all" else "nouveaux",
     )
+
+
+def memes_fichiers(base: Path, tete: Path, fichiers_base: list[str], fichiers_tete: list[str]) -> bool:
+    """Les fichiers de dépendances sont identiques dans les deux révisions."""
+    if sorted(fichiers_base) != sorted(fichiers_tete):
+        return False
+    try:
+        return all((base / f).read_bytes() == (tete / f).read_bytes() for f in fichiers_base)
+    except OSError:
+        return False
 
 
 def commande_contract(args) -> str:

@@ -9,8 +9,9 @@ from pathlib import Path
 
 from lgpact import heuristiques as h
 from lgpact.catalogue import AVERTISSEMENT, BLOQUANT, PAR_CODE
-from lgpact.config import Configuration, Contrat, Derogation
-from lgpact.modele import END, INCONNU, START, EffetDeBord, Endroit, Graphe, Projet
+from lgpact.config import Configuration, Contrat, Derogation, EffetDeclare, sans_arguments
+from lgpact.modele import END, INCONNU, START, EffetDeBord, Endroit, ExecutionOutil, Graphe, Projet
+from lgpact.provenance import ETAT_ENTIER
 
 
 @dataclass
@@ -22,6 +23,7 @@ class Constat:
     correction: str = ""
     details: dict = field(default_factory=dict)
     derogation: Derogation | None = None
+    origine: str = ""  # dans `lgpact diff` : « nouveau » ou « herite » (déjà présent dans la base)
 
     @property
     def regle(self):
@@ -50,8 +52,51 @@ def auditer(projet: Projet, config: Configuration) -> list[Constat]:
     constats += regles_donnees_projet(projet, config)
     constats += regles_presence(projet, config.contrat, config.source)
     constats += regles_contrat(projet, config)
+    constats += regles_outils(projet, config)
     constats += regles_non_audite(projet)
     return constats
+
+
+# --------------------------------------------------------------------------- nœuds de même fonction
+
+
+def alias_des_noeuds(g: Graphe) -> dict[str, list[str]]:
+    """Les nœuds enregistrés sur la même fonction qu'un autre : nom principal -> autres noms.
+
+    Une migration additive garde l'ancien nom d'un nœud renommé (`add_node("ancien", fonction)`) : le
+    même code porte alors deux noms, et un constat sur ce code se dit une fois, en citant les deux.
+    Le nom principal est le premier que le graphe atteint depuis START.
+    """
+    groupes: dict[tuple[str, int, str], list[str]] = {}
+    for nom, noeud in g.noeuds.items():
+        fn = noeud.fonction
+        if fn is None or not fn.empreinte or noeud.sous_graphe or noeud.outils:
+            continue
+        groupes.setdefault((fn.fichier, fn.ligne, fn.nom), []).append(nom)
+    alias: dict[str, list[str]] = {}
+    atteints: set[str] | None = None
+    for noms in groupes.values():
+        if len(noms) < 2:
+            continue
+        if atteints is None:
+            atteints = parcours(g.cibles(connues_seulement=False), START)
+        principal = next((n for n in noms if n in atteints), noms[0])
+        alias[principal] = [n for n in noms if n != principal]
+    return alias
+
+
+def designer(nom: str, alias: dict[str, list[str]]) -> str:
+    """« a », ou « a » (aussi enregistré sous « b ») quand la même fonction porte deux noms de nœud."""
+    autres = alias.get(nom)
+    if not autres:
+        return f"« {nom} »"
+    return f"« {nom} » (aussi enregistré sous {', '.join(f'« {a} »' for a in autres)})"
+
+
+def avec_alias(c: Constat, nom: str, alias: dict[str, list[str]]) -> Constat:
+    if alias.get(nom):
+        c.details["alias"] = list(alias[nom])
+    return c
 
 
 # --------------------------------------------------------------------------- rejeu
@@ -76,10 +121,13 @@ def attend_approbation(e: EffetDeBord, contrat: Contrat | None) -> bool:
 
 def regles_rejeu(g: Graphe, contrat: Contrat | None = None) -> list[Constat]:
     constats: list[Constat] = []
+    alias = alias_des_noeuds(g)
+    secondaires = {a for autres in alias.values() for a in autres}
     for nom, noeud in g.noeuds.items():
         fn = noeud.fonction
-        if fn is None:
+        if fn is None or nom in secondaires:
             continue
+        qui = designer(nom, alias)
         rejoues = [e for e in fn.effets if e.sensible]
         if rejoues:
             # Un constat par nœud : la correction (déplacer après interrupt()) est la même pour tous les appels.
@@ -88,48 +136,48 @@ def regles_rejeu(g: Graphe, contrat: Contrat | None = None) -> list[Constat]:
             )
             categories = ", ".join(sorted({e.categorie for e in rejoues}))
             lignes = sorted({e.ligne for e in rejoues})
-            constats.append(
-                constat(
-                    "LGA201",
-                    f"Le nœud « {nom} » appelle {', '.join(appels)} ({categories}) avant `interrupt()`"
-                    + (
-                        " ou dans la même boucle"
-                        if any(e.ligne > min(fn.interruptions) for e in rejoues)
-                        else ""
-                    )
-                    + " : à la reprise, le nœud repart du début et ces appels sont rejoués.",
-                    Endroit(rejoues[0].fichier, lignes[0], noeud=nom, graphe=g.nom),
-                    appels=[e.appel for e in rejoues],
-                    lignes=lignes,
-                    categorie=rejoues[0].categorie,
-                )
+            c = constat(
+                "LGA201",
+                f"Le nœud {qui} appelle {', '.join(appels)} ({categories}) avant `interrupt()`"
+                + (" ou dans la même boucle" if any(e.ligne > min(fn.interruptions) for e in rejoues) else "")
+                + " : à la reprise, le nœud repart du début et ces appels sont rejoués.",
+                Endroit(rejoues[0].fichier, lignes[0], noeud=nom, graphe=g.nom),
+                appels=[e.appel for e in rejoues],
+                lignes=lignes,
+                categorie=rejoues[0].categorie,
             )
+            constats.append(avec_alias(c, nom, alias))
         # La clé ne compte que passée à l'appel de l'effet, et non nulle (un contrôle « déjà fait »,
         # un upsert ou un `ON CONFLICT` dans le nœud en tiennent lieu).
         sensibles = [e for e in fn.effets_tous if attend_cle(e, contrat) and e.cle != "passee"]
         if sensibles and not fn.idempotence:
-            premier = sensibles[0]
-            constats.append(
-                constat(
+            # Un constat par appel distinct : chacun se corrige à part, par sa propre clé.
+            distincts: dict[str, EffetDeBord] = {}
+            for e in sensibles:
+                distincts.setdefault(sans_arguments(e.appel), e)
+            for e in distincts.values():
+                c = constat(
                     "LGA203",
-                    f"Le nœud « {nom} » a un effet de bord (`{premier.appel}`, {premier.categorie}) "
+                    f"Le nœud {qui} a un effet de bord (`{e.appel}`"
+                    + (f" via `{e.via}`" if e.via else "")
+                    + f", {e.categorie}) "
                     + (
-                        f"dont la clé d'idempotence est nulle (`{premier.cle_texte}` vaut `None` ou une "
+                        f"dont la clé d'idempotence est nulle (`{e.cle_texte}` vaut `None` ou une "
                         "chaîne vide)"
-                        if premier.cle == "nulle"
+                        if e.cle == "nulle"
                         else "sans clé d'idempotence passée à l'appel"
                     )
                     + (
-                        f", alors que le contrat déclare `{premier.declare}` non idempotent."
-                        if premier.declare and not premier.reconnu
+                        f", alors que le contrat déclare `{e.declare}` non idempotent."
+                        if cle_exigee(e, contrat)
                         else "."
                     ),
-                    Endroit(premier.fichier, premier.ligne, noeud=nom, graphe=g.nom),
-                    appel=premier.appel,
-                    categorie=premier.categorie,
-                    cle=premier.cle or "absente",
+                    Endroit(e.fichier, e.ligne, noeud=nom, graphe=g.nom),
+                    appel=e.appel,
+                    categorie=e.categorie,
+                    cle=e.cle or "absente",
                 )
-            )
+                constats.append(avec_alias(c, nom, alias))
     # LGA202 : interruption sans checkpointer
     interruptions = g.interruptions | ({"*"} if "*" in g.interrupt_before + g.interrupt_after else set())
     if interruptions and g.compile and g.checkpointer.genre == "absent" and not g.sous_graphe:
@@ -145,22 +193,24 @@ def regles_rejeu(g: Graphe, contrat: Contrat | None = None) -> list[Constat]:
     sans_validation = noeuds_sans_approbation(g)
     for nom, noeud in g.noeuds.items():
         fn = noeud.fonction
-        if fn is None:
+        if fn is None or nom in secondaires:
             continue
         sensibles = [e for e in fn.effets_tous if attend_approbation(e, contrat)]
         if not sensibles:
             continue
-        if nom in sans_validation:
+        # La même fonction sous deux noms : il suffit qu'un des deux soit atteint sans validation.
+        atteint = next((n for n in [nom, *alias.get(nom, [])] if n in sans_validation), None)
+        if atteint is not None:
             # Un effet que le contrat soumet à approbation passe devant : c'est lui qui ferme la porte.
             exiges = [e for e in sensibles if approbation_exigee(e, contrat)]
             premier = (exiges or sensibles)[0]
             c = constat(
                 "LGA204",
-                f"Le nœud « {nom} » déclenche `{premier.appel}` ({premier.categorie}) sans nœud d'approbation "
-                "humaine sur tous les chemins qui y mènent"
+                f"Le nœud {designer(nom, alias)} déclenche `{premier.appel}` ({premier.categorie}) sans nœud "
+                "d'approbation humaine sur tous les chemins qui y mènent"
                 + (
                     f", alors que le contrat déclare `{premier.declare}` soumis à approbation "
-                    f"(chemin sans interruption : {' → '.join(chemin_sans_approbation(g, nom))})."
+                    f"(chemin sans interruption : {' → '.join(chemin_sans_approbation(g, atteint))})."
                     if exiges
                     else "."
                 ),
@@ -170,8 +220,14 @@ def regles_rejeu(g: Graphe, contrat: Contrat | None = None) -> list[Constat]:
             )
             if exiges:
                 c.gravite = BLOQUANT  # le contrat exige l'approbation : un chemin qui la saute ferme la porte
-            constats.append(c)
+            constats.append(avec_alias(c, nom, alias))
     return constats
+
+
+def cle_exigee(e: EffetDeBord, contrat: Contrat | None) -> bool:
+    """Le contrat déclare cet effet `idempotent = false`."""
+    declare = contrat.effet(e.appel) if contrat and e.declare else None
+    return bool(declare and declare.idempotent is False)
 
 
 def approbation_exigee(e: EffetDeBord, contrat: Contrat | None) -> bool:
@@ -275,7 +331,9 @@ def regles_donnees_graphe(g: Graphe, projet: Projet, config: Configuration) -> l
             )
         )
     declarees = config.contrat.donnees.cles_personnelles if config.contrat else None
-    if g.etat is not None:
+    # Un environnement d'évaluation porte des données synthétiques : pas de donnée personnelle à y chercher.
+    synthetique = g.fichier in projet.environnements_evaluation
+    if g.etat is not None and not synthetique:
         for cle in g.etat.cles.values():
             # Avec un contrat, les clés déclarées, et elles seules, sont des données personnelles.
             if declarees is not None:
@@ -362,11 +420,13 @@ def regles_donnees_projet(projet: Projet, config: Configuration | None = None) -
         if promis:
             c.gravite = BLOQUANT  # le contrat promet le masquage : son absence ferme la porte
         constats.append(c)
-    for endroit in projet.journaux_bruts:
+    for endroit, variable in projet.journaux_bruts:
         constats.append(
             constat(
                 "LGA304",
-                f"Un journal ou une trace écrit « {endroit.cle} » tel quel, sans empreinte"
+                f"Un journal ou une trace écrit « {endroit.cle} » tel quel"
+                + (f" (par la variable `{variable}`, qui en dérive)" if variable else "")
+                + ", sans empreinte"
                 + (
                     " : le contrat déclare cette clé donnée personnelle."
                     if config.contrat and config.contrat.donnees.cles_personnelles is not None
@@ -388,7 +448,7 @@ def endroit_de_l_indice(indice: str) -> tuple[str, int]:
 
 def regles_interruption_tracee(g: Graphe, projet: Projet, config: Configuration) -> list[Constat]:
     """LGA305 : une donnée personnelle passée à `interrupt()` part dans le champ d'erreur des traces."""
-    if not projet.traces or projet.masquage_erreurs:
+    if not projet.traces or projet.masquage_erreurs or g.fichier in projet.environnements_evaluation:
         return []
     contrat = config.contrat
     declarees = contrat.donnees.cles_personnelles if contrat else None
@@ -400,17 +460,29 @@ def regles_interruption_tracee(g: Graphe, projet: Projet, config: Configuration)
         return h.est_donnee_personnelle(nom, config.cles_sensibles)
 
     constats: list[Constat] = []
+    alias = alias_des_noeuds(g)
+    secondaires = {a for autres in alias.values() for a in autres}
     for nom, noeud in g.noeuds.items():
         fn = noeud.fonction
+        if nom in secondaires or (fn and fn.fichier in projet.environnements_evaluation):
+            continue
         for charge in fn.charges if fn else []:
             cles = [n for n in charge.noms if personnelle(n)]
+            # Une variable locale qui dérive d'une clé personnelle de l'état la porte, quel que soit son nom.
+            par: dict[str, str] = {}
+            for variable, origines in charge.derivees.items():
+                for origine in origines:
+                    if origine != ETAT_ENTIER and personnelle(origine) and origine not in cles:
+                        cles.append(origine)
+                        par[origine] = variable
             if charge.etat_entier and g.etat is not None:
                 cles += [c for c in g.etat.cles if personnelle(c) and c not in cles]
             if not cles:
                 continue
+            cites = [f"« {k} »" + (f" (par la variable `{par[k]}`)" if k in par else "") for k in cles]
             c = constat(
                 "LGA305",
-                f"Le nœud « {nom} » passe {', '.join(f'« {k} »' for k in cles)} à `interrupt()`"
+                f"Le nœud {designer(nom, alias)} passe {', '.join(cites)} à `interrupt()`"
                 + (" (l'état entier)" if charge.etat_entier else "")
                 + " : la valeur part dans le champ d'erreur des traces "
                 f"({projet.traces[0].split(' ')[-1].strip('()')}), que le masquage des entrées et des "
@@ -428,7 +500,7 @@ def regles_interruption_tracee(g: Graphe, projet: Projet, config: Configuration)
             )
             if promis:
                 c.gravite = BLOQUANT  # le contrat promet des traces masquées : cette fuite ferme la porte
-            constats.append(c)
+            constats.append(avec_alias(c, nom, alias))
     return constats
 
 
@@ -606,17 +678,17 @@ def effets_a_evaluer(contrat: Contrat) -> list[tuple[str, str]]:
         raisons = ["approbation exigée"] if effet.approbation else []
         raisons += ["clé d'idempotence attendue"] if effet.idempotent is False else []
         if raisons:
-            attendus.append((effet.appel, " et ".join(raisons)))
+            attendus.append((effet.nom, " et ".join(raisons)))
     return attendus
 
 
 def regles_couverture(projet: Projet, contrat: Contrat, source: str) -> list[Constat]:
     """LGA605 : chaque effet à risque du contrat est nommé par au moins une tâche d'évaluation."""
     couverts = {
-        declare.appel
+        declare.nom
         for nommes in projet.taches.values()
         for nomme in nommes
-        if (declare := contrat.effet(nomme)) is not None
+        if (declare := contrat.nomme(nomme)) is not None
     }
     suite = contrat.evaluation.suite.removeprefix("./").rstrip("/")
     racine = Path(projet.racine)
@@ -629,7 +701,8 @@ def regles_couverture(projet: Projet, contrat: Contrat, source: str) -> list[Con
     return [
         constat(
             "LGA605",
-            f"L'effet `{appel}` ({raison} au contrat) n'a pas d'évaluation : {ou} "
+            ("L'outil" if contrat.outil(appel) else "L'effet")
+            + f" `{appel}` ({raison} au contrat) n'a pas d'évaluation : {ou} "
             f"(ligne attendue : `Effet du contrat : {appel}`).",
             Endroit(source, cle=appel),
             appel=appel,
@@ -721,7 +794,7 @@ def regles_contrat(projet: Projet, config: Configuration) -> list[Constat]:
     for g in projet.graphes:
         for nom, noeud in g.noeuds.items():
             for e in noeud.fonction.effets_tous if noeud.fonction else []:
-                if e.declare or not e.reconnu or e.appel in vus:
+                if e.declare or not e.reconnu or e.appel in vus or outils_tous_declares(e, projet, contrat):
                     continue
                 vus.add(e.appel)  # un constat par appel : il se règle par une seule ligne au contrat
                 constats.append(
@@ -736,7 +809,7 @@ def regles_contrat(projet: Projet, config: Configuration) -> list[Constat]:
                     )
                 )
     for effet in contrat.effets:
-        if effet.appel not in projet.appels_declares:
+        if effet.appel and effet.appel not in projet.appels_declares:
             constats.append(
                 constat(
                     "LGA702",
@@ -745,6 +818,291 @@ def regles_contrat(projet: Projet, config: Configuration) -> list[Constat]:
                     appel=effet.appel,
                 )
             )
+    return constats
+
+
+# --------------------------------------------------------------------------- outils
+
+
+def effets_de_l_outil(projet: Projet, nom: str) -> list[EffetDeBord]:
+    """Les effets de bord lus dans le corps d'un outil du projet (reconnus à leur nom, ou déclarés)."""
+    outil = projet.outils.get(nom)
+    return [e for e in outil.fonction.effets_tous if e.sensible] if outil and outil.fonction else []
+
+
+def outils_tous_declares(e: EffetDeBord, projet: Projet, contrat: Contrat) -> bool:
+    """`tool.invoke(...)` : tous les outils que cet appel peut exécuter sont-ils couverts par le contrat ?
+
+    Vrai quand la liste est lue en entier et que chaque outil est déclaré par `outil = "…"`, ou n'a
+    aucun effet de bord dans son corps, ou n'a que des effets déclarés par `appel`.
+    """
+    site = e.execution
+    if e.categorie != "outil" or site is None or not site.connus or not contrat.outils:
+        return False
+    for nom in site.noms:
+        if contrat.outil(nom) is not None:
+            continue
+        outil = projet.outils.get(nom)
+        # Un corps hors du projet (`StructuredTool` sur une fonction importée) : on ne sait pas ce qu'il fait.
+        if outil is None or outil.fonction is None:
+            return False
+        if any(not x.declare for x in effets_de_l_outil(projet, nom)):
+            return False
+    return True
+
+
+RAISON_PAR_DEFAUT = "outil choisi à l'exécution"
+
+
+@dataclass
+class Execution:
+    """Un endroit où un nœud exécute un outil."""
+
+    graphe: Graphe
+    noeud: str
+    fichier: str
+    site: ExecutionOutil
+
+
+def executions(projet: Projet) -> list[Execution]:
+    """Tous les endroits où un nœud exécute un outil : `ToolNode`, ou `….invoke(...)` dans sa fonction."""
+    trouvees: list[Execution] = []
+    for g in projet.graphes:
+        secondaires = {a for autres in alias_des_noeuds(g).values() for a in autres}
+        for nom, noeud in g.noeuds.items():
+            if nom in secondaires:
+                continue
+            if noeud.outils:
+                lus = noeud.outils_noms
+                site = ExecutionOutil(
+                    noeud.ligne,
+                    noms=lus or [],
+                    connus=lus is not None,
+                    raison="" if lus is not None else "la liste d'outils du `ToolNode` n'a pas pu être lue",
+                )
+                trouvees.append(Execution(g, nom, noeud.fichier, site))
+            for e in noeud.fonction.effets_tous if noeud.fonction else []:
+                if e.execution is not None:
+                    trouvees.append(Execution(g, nom, e.fichier, e.execution))
+                elif e.categorie == "outil":
+                    site = ExecutionOutil(
+                        e.ligne,
+                        raison=f"l'outil est exécuté dans `{e.via}`, une fonction appelée par le nœud",
+                    )
+                    trouvees.append(Execution(g, nom, e.fichier, site))
+    return trouvees
+
+
+def approuve_en_amont(g: Graphe, nom: str) -> bool:
+    """Tout chemin de START à ce nœud passe par une interruption placée avant lui."""
+    if "*" in g.interrupt_before or nom in g.interrupt_before:
+        return True
+    autres = noeuds_d_approbation(g) - {nom}
+    return not accessible_sans(g.cibles(connues_seulement=True), START, nom, autres)
+
+
+def approbation_de_l_execution(x: Execution) -> bool | None:
+    """L'outil exécuté ici l'est-il après une validation humaine ? None : indécidable."""
+    if x.site.interruption == "oui" or approuve_en_amont(x.graphe, x.noeud):
+        return True
+    return None if x.site.interruption == "indecis" else False
+
+
+def regles_outils(projet: Projet, config: Configuration) -> list[Constat]:
+    """Les effets que le contrat déclare et qui passent par un outil choisi à l'exécution.
+
+    Un effet déclaré par `outil = "…"`, ou par un `appel` écrit dans le corps d'un outil, n'est attaché
+    à aucun nœud par son nom : il l'est par les appels qui exécutent l'outil (`tools_by_name[nom]`,
+    `tool.invoke`, `ToolNode`). Ce qui ne peut pas être décidé sort en LGA003, jamais en silence.
+    """
+    contrat = config.contrat
+    if contrat is None or not projet.graphes:
+        return []
+    constats: list[Constat] = []
+    sites = executions(projet)
+    attaches = {
+        e.declare
+        for g in projet.graphes
+        for n in g.noeuds.values()
+        for e in (n.fonction.effets_tous if n.fonction else [])
+        if e.declare
+    }
+    for effet in contrat.effets:
+        if effet.outil:
+            constats += _verifier_outil(projet, config, effet, effet.outil, sites)
+        elif effet.appel in projet.appels_declares and effet.appel not in attaches:
+            porteurs = [
+                nom
+                for nom in projet.outils
+                if any(e.declare == effet.appel for e in effets_de_l_outil(projet, nom))
+            ]
+            verifies = [nom for nom in porteurs if any(x.site.possible(nom) is not False for x in sites)]
+            for nom in verifies:
+                constats += _verifier_outil(projet, config, effet, nom, sites)
+            if not verifies:
+                ou = projet.appels_vus.get(effet.appel, "")
+                fichier, ligne = endroit_de_l_indice(ou)
+                dans = (
+                    f" Il est dans le corps de l'outil `{porteurs[0]}`, qu'aucun nœud n'exécute de façon "
+                    "lisible."
+                    if porteurs
+                    else ""
+                )
+                constats.append(
+                    constat(
+                        "LGA003",
+                        f"Effet déclaré non vérifié : `{effet.appel}` existe dans le code ({ou}) mais lgpact "
+                        f"ne l'a rattaché à aucun nœud.{dans} LGA201, LGA203 et LGA204 n'y sont pas vérifiées.",
+                        Endroit(fichier, ligne, cle=effet.appel),
+                        appel=effet.appel,
+                    )
+                )
+    # Un même appel peut être vu par l'outil et par un effet de son corps : un seul constat.
+    uniques: dict[tuple, Constat] = {}
+    for c in constats:
+        cle = (c.code, c.endroit.fichier, c.endroit.ligne, c.endroit.noeud, c.details.get("outil"))
+        uniques.setdefault(cle, c)
+    return list(uniques.values())
+
+
+def _verifier_outil(
+    projet: Projet, config: Configuration, effet: EffetDeclare, nom: str, sites: list[Execution]
+) -> list[Constat]:
+    """LGA204, LGA203, LGA702 et LGA003 pour un outil : déclaré lui-même, ou porteur d'un `appel` déclaré."""
+    constats: list[Constat] = []
+    outil = projet.outils.get(nom)
+    declare = effet.designation  # « l'outil `x` » ou « l'effet `service.send` »
+    par_l_appel = (
+        f", qui appelle `{effet.appel}`" if effet.appel else ""
+    )  # l'outil porte un effet déclaré par `appel`
+    if outil is None and nom not in projet.outils_cites:
+        return [
+            constat(
+                "LGA702",
+                f"Le contrat déclare l'outil `{nom}`, mais aucun outil de ce nom n'est défini ni cité dans "
+                "le code.",
+                Endroit(config.source, cle=nom),
+                appel=nom,
+            )
+        ]
+    ou = f"{outil.fichier}:{outil.ligne}" if outil else projet.outils_cites[nom]
+    fichier, ligne = endroit_de_l_indice(ou)
+    certains = [x for x in sites if x.site.possible(nom) is True]
+    possibles = [x for x in sites if x.site.possible(nom) is None]
+    if not certains and not possibles:
+        return [
+            constat(
+                "LGA003",
+                f"Effet déclaré non vérifié : l'outil `{nom}` existe dans le code ({ou}) mais lgpact ne l'a "
+                "rattaché à aucun nœud : ni `ToolNode`, ni appel `….invoke(...)` d'un nœud ne l'exécute de "
+                "façon lisible. LGA201, LGA203 et LGA204 n'y sont pas vérifiées.",
+                Endroit(fichier, ligne, cle=nom),
+                appel=nom,
+                outil=nom,
+            )
+        ]
+    if effet.approbation:
+        for x in certains:
+            verdict = approbation_de_l_execution(x)
+            if verdict is True:
+                continue
+            endroit = Endroit(x.fichier, x.site.ligne, noeud=x.noeud, graphe=x.graphe.nom)
+            if verdict is None:
+                constats.append(
+                    constat(
+                        "LGA003",
+                        f"Outil non vérifié : le nœud « {x.noeud} » exécute l'outil `{nom}`{par_l_appel} "
+                        "après un `interrupt()` qui ne le précède que sur certains chemins du nœud (il "
+                        f"est dans une branche), alors que le contrat déclare {declare} soumis à "
+                        "approbation : LGA204 n'a pas pu trancher.",
+                        endroit,
+                        appel=nom,
+                        outil=nom,
+                    )
+                )
+                continue
+            interne = x.graphe.noeuds[x.noeud].interrompt
+            c = constat(
+                "LGA204",
+                f"Le nœud « {x.noeud} » exécute l'outil `{nom}`{par_l_appel} sans validation humaine, "
+                f"alors que le contrat déclare {declare} soumis à approbation : "
+                + (
+                    "le filtre par nom du nœud laisse cet outil atteindre un appel qu'aucun `interrupt()` "
+                    "ne précède."
+                    if interne
+                    else "aucune interruption ne précède cet appel (chemin sans interruption : "
+                    f"{' → '.join(chemin_sans_approbation(x.graphe, x.noeud))})."
+                ),
+                endroit,
+                appel=nom,
+                outil=nom,
+                categorie="outil",
+            )
+            c.gravite = BLOQUANT  # le contrat exige l'approbation : un appel qui la saute ferme la porte
+            constats.append(c)
+        for x in possibles:
+            if approbation_de_l_execution(x) is True:
+                continue
+            constats.append(
+                constat(
+                    "LGA003",
+                    f"Outil non vérifié : le contrat déclare {declare} soumis à approbation, mais le nœud "
+                    f"« {x.noeud} » exécute sans validation humaine un outil que lgpact n'a pas pu "
+                    f"identifier ({x.site.raison or RAISON_PAR_DEFAUT}) : `{nom}` y passe "
+                    "peut-être. LGA204 n'a pas pu trancher.",
+                    Endroit(x.fichier, x.site.ligne, noeud=x.noeud, graphe=x.graphe.nom),
+                    appel=nom,
+                    outil=nom,
+                )
+            )
+    if effet.idempotent is False:
+        vises = [e for e in effets_de_l_outil(projet, nom) if not effet.appel or e.declare == effet.appel]
+        fonction = outil.fonction if outil else None
+        if fonction is None or not vises:
+            raison = (
+                "son corps n'est pas dans le projet"
+                if fonction is None
+                else "aucun effet de bord n'a été reconnu dans son corps"
+            )
+            constats.append(
+                constat(
+                    "LGA003",
+                    f"Outil non vérifié : le contrat déclare l'outil `{nom}` non idempotent, mais {raison} "
+                    "(déclarer l'appel réel par `appel = \"…\"` le rend lisible) : la clé d'idempotence "
+                    "attendue par LGA203 n'a pas pu y être cherchée.",
+                    Endroit(fichier, ligne, cle=nom),
+                    appel=nom,
+                    outil=nom,
+                )
+            )
+        elif not fonction.idempotence:
+            distincts: dict[str, EffetDeBord] = {}
+            for e in vises:
+                if e.cle != "passee":
+                    distincts.setdefault(sans_arguments(e.appel), e)
+            executants = sorted({x.noeud for x in certains}) or sorted({x.noeud for x in possibles})
+            for e in distincts.values():
+                constats.append(
+                    constat(
+                        "LGA203",
+                        f"L'outil `{nom}` a un effet de bord (`{e.appel}`"
+                        + (f" via `{e.via}`" if e.via else "")
+                        + f", {e.categorie}) "
+                        + (
+                            f"dont la clé d'idempotence est nulle (`{e.cle_texte}` vaut `None` ou une "
+                            "chaîne vide)"
+                            if e.cle == "nulle"
+                            else "sans clé d'idempotence passée à l'appel"
+                        )
+                        + f", alors que le contrat déclare {declare} non idempotent (outil exécuté par "
+                        f"{', '.join(f'« {n} »' for n in executants)}).",
+                        Endroit(e.fichier, e.ligne, cle=nom),
+                        appel=e.appel,
+                        outil=nom,
+                        categorie=e.categorie,
+                        cle=e.cle or "absente",
+                    )
+                )
     return constats
 
 
@@ -805,6 +1163,15 @@ def endroits_possibles(c: Constat) -> set[str]:
         candidats.add(f"{e.graphe}:{e.noeud}")
     if e.graphe and e.cle:
         candidats.add(f"{e.graphe}:{e.cle}")
+    if e.fichier and e.graphe and e.noeud:
+        candidats.add(f"{e.fichier}:{e.graphe}:{e.noeud}")
+    # La même fonction enregistrée sous deux noms de nœud : une dérogation posée sur l'un couvre le constat.
+    for autre in c.details.get("alias", []):
+        candidats.add(autre)
+        if e.fichier:
+            candidats.add(f"{e.fichier}:{autre}")
+        if e.graphe:
+            candidats.add(f"{e.graphe}:{autre}")
     if not candidats:
         candidats.add("projet")
     return candidats

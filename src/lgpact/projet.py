@@ -11,8 +11,19 @@ from pathlib import Path
 
 from lgpact import heuristiques as h
 from lgpact.config import Configuration
-from lgpact.extraction import Index, est_test, extraire_graphes, indexer, texte
-from lgpact.modele import Endroit, Projet
+from lgpact.extraction import (
+    FONCTIONS,
+    Index,
+    Portee,
+    analyser_fonction,
+    est_test,
+    extraire_graphes,
+    indexer,
+    texte,
+)
+from lgpact.modele import Endroit, Fonction, Outil, Projet
+from lgpact.outils import definitions
+from lgpact.provenance import ETAT_ENTIER, parametre_etat, provenance_etat
 
 TEXTES = {".py", ".toml", ".yaml", ".yml", ".json", ".cfg", ".ini", ".sql", ".txt", ".sh"}
 NOMS_TEXTES = {"Dockerfile", "Makefile", "Procfile", "Jenkinsfile", "justfile"}
@@ -43,6 +54,9 @@ APPELS_PURGE = {"delete_thread", "adelete_thread", "prune", "aprune", "delete_fo
 REQUETE_PURGE = re.compile(r"delete\s+from\s+[\w.\"`]*(checkpoint|writes|thread)", re.IGNORECASE)
 TTL = re.compile(r"\bttl\b|time_to_live|expire_after|default_ttl|sweep_interval", re.IGNORECASE)
 TACHE = re.compile(r"(?:^|/)evals/(?!\.)[^/]+/tasks/(?!\.)[^/]+/Task\.md$")
+# Un environnement d'évaluation : les tâches d'une suite et leur code commun, écrits avec des données
+# synthétiques.
+ENVIRONNEMENT_EVALUATION = re.compile(r"(?:^|/)evals/(?:[^/]+/)*(?:tasks|commun)/")
 EFFET_DE_TACHE = re.compile(
     r"^[\s>*-]*\**\s*Effets?\s+du\s+contrat\s*\**\s*:\s*\**\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE
 )
@@ -152,6 +166,19 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
         if "StateGraph" not in module.source:
             continue
         projet.graphes.extend(extraire_graphes(module, index))
+    suite = config.contrat.evaluation.suite.removeprefix("./").rstrip("/") if config.contrat else ""
+    projet.environnements_evaluation = {
+        m.chemin for m in modules if est_environnement_evaluation(m.chemin, suite)
+    }
+
+    # ---------------------------------------------------------------- outils
+    for d in definitions(index):
+        # Une classe `@tool` n'exécute rien : son « corps » est vide. Un corps hors du projet reste None.
+        fonction = Fonction(d.nom, d.module.chemin, d.ligne) if d.schema else None
+        if isinstance(d.definition, FONCTIONS):
+            portee = Portee(d.module, "<module>", d.module.arbre.body)
+            fonction = analyser_fonction(d.definition, d.module, portee, index, nom=d.nom)
+        projet.outils.setdefault(d.nom, Outil(d.nom, d.module.chemin, d.ligne, d.variable, fonction))
 
     # ---------------------------------------------------------------- plateforme LangGraph
     # Les graphes déclarés dans langgraph.json reçoivent le checkpointer Postgres de la plateforme.
@@ -231,7 +258,6 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
     projet.evals = sorted(set(projet.evals))
 
     # ---------------------------------------------------------------- tâches d'évaluation (LGA605)
-    suite = config.contrat.evaluation.suite.removeprefix("./").rstrip("/") if config.contrat else ""
     for relatif in fichiers:
         dans_la_suite = relatif.startswith(f"{suite}/tasks/") and relatif.count("/") == suite.count("/") + 3
         if not (dans_la_suite and relatif.endswith("/Task.md") if suite else TACHE.search(relatif)):
@@ -255,11 +281,39 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
                     break
 
     # ---------------------------------------------------------------- journaux et modèles
+    fonctions_de_noeud = {
+        (n.fonction.fichier, n.fonction.ligne)
+        for g in projet.graphes
+        for n in g.noeuds.values()
+        if n.fonction
+    }
     for module in modules:
         if est_test(module.chemin):
             continue
-        _signaux_code(module, projet, config)
+        _signaux_code(module, projet, config, fonctions_de_noeud)
     return projet
+
+
+def est_environnement_evaluation(relatif: str, suite: str = "") -> bool:
+    """Fichier d'un environnement d'évaluation : sous la suite déclarée, ou sous `evals/**/tasks|commun/`."""
+    return bool(suite and relatif.startswith(suite + "/")) or bool(ENVIRONNEMENT_EVALUATION.search(relatif))
+
+
+def _provenances(module, fonctions_de_noeud: set[tuple[str, int]]) -> dict[int, dict[str, set[str]]]:
+    """Pour chaque appel écrit dans une fonction de nœud, la provenance des variables de cette fonction."""
+    contexte: dict[int, dict[str, set[str]]] = {}
+    for definition in ast.walk(module.arbre):
+        if (
+            not isinstance(definition, FONCTIONS)
+            or (module.chemin, definition.lineno) not in fonctions_de_noeud
+        ):
+            continue
+        provenance = provenance_etat(definition, parametre_etat(definition))
+        if provenance:
+            for n in ast.walk(definition):
+                if isinstance(n, ast.Call):
+                    contexte[id(n)] = provenance
+    return contexte
 
 
 def effets_nommes(tache: str) -> list[str]:
@@ -424,7 +478,9 @@ def _non_modelises(module, projet: Projet) -> None:
         )
 
 
-def _signaux_code(module, projet: Projet, config: Configuration) -> None:
+def _signaux_code(
+    module, projet: Projet, config: Configuration, fonctions_de_noeud: set[tuple[str, int]] | None = None
+) -> None:
     importes_langchain = {
         alias for alias, (source, _) in module.imports.items() if FOURNISSEURS.match(source)
     }
@@ -434,7 +490,12 @@ def _signaux_code(module, projet: Projet, config: Configuration) -> None:
         _non_modelises(module, projet)
     contrat = config.contrat
     cles_declarees = contrat.donnees.cles_personnelles if contrat else None
+    provenances = _provenances(module, fonctions_de_noeud or set())
+    synthetique = module.chemin in projet.environnements_evaluation
+    outils_declares = {e.outil for e in contrat.outils} if contrat else set()
     for noeud in ast.walk(module.arbre):
+        if isinstance(noeud, ast.Constant) and noeud.value in outils_declares:
+            projet.outils_cites.setdefault(noeud.value, f"{module.chemin}:{noeud.lineno}")
         if not isinstance(noeud, ast.Call):
             continue
         t = texte(noeud.func)
@@ -442,6 +503,7 @@ def _signaux_code(module, projet: Projet, config: Configuration) -> None:
             declare = contrat.effet(t)
             if declare:
                 projet.appels_declares.add(declare.appel)
+                projet.appels_vus.setdefault(declare.appel, f"{module.chemin}:{noeud.lineno}")
         court = t.split(".")[-1]
         racine = t.split(".")[0]
         if re.fullmatch(r"(Azure)?Chat[A-Z]\w+", court) and (
@@ -450,17 +512,22 @@ def _signaux_code(module, projet: Projet, config: Configuration) -> None:
             projet.modeles_en_dur.append((Endroit(module.chemin, noeud.lineno), court))
         elif court == "init_chat_model":
             projet.modeles_configures.append(Endroit(module.chemin, noeud.lineno))
-        if h.est_appel_journal(t):
-            brut = _argument_brut(noeud, cles_declarees)
+        # Un environnement d'évaluation journalise des données synthétiques : hors données personnelles.
+        if h.est_appel_journal(t) and not synthetique:
+            brut = _argument_brut(noeud, cles_declarees, provenances.get(id(noeud)))
             if brut:
-                projet.journaux_bruts.append(Endroit(module.chemin, noeud.lineno, cle=brut))
+                projet.journaux_bruts.append((Endroit(module.chemin, noeud.lineno, cle=brut[0]), brut[1]))
 
 
-def _argument_brut(appel: ast.Call, cles_declarees: list[str] | None = None) -> str | None:
-    """Nom d'un résultat brut passé à un journal, s'il n'est pas enveloppé dans une empreinte.
+def _argument_brut(
+    appel: ast.Call, cles_declarees: list[str] | None = None, provenance: dict[str, set[str]] | None = None
+) -> tuple[str, str] | None:
+    """Un résultat brut passé à un journal, s'il n'est pas enveloppé dans une empreinte : (nom, variable).
 
     Sans contrat, un résultat brut se reconnaît à son nom (`rows`, `resultats`…). Quand le contrat
-    déclare les clés personnelles, ce sont elles, et elles seules, qui comptent.
+    déclare les clés personnelles, ce sont elles, et elles seules, qui comptent. Dans la fonction d'un
+    nœud, une variable locale qui dérive d'une telle clé d'état (`texte = formater(state["rows"])`)
+    compte aussi : le nom rendu est la clé, `variable` la variable journalisée.
     """
 
     def brut(nom: str) -> bool:
@@ -482,7 +549,7 @@ def _argument_brut(appel: ast.Call, cles_declarees: list[str] | None = None) -> 
                 and isinstance(n.args[0].value, str)
                 and brut(n.args[0].value)
             ):
-                return n.args[0].value
+                return n.args[0].value, ""
             if cles_declarees is None and set(h.mots(nom)) & {
                 "fetchall",
                 "fetchmany",
@@ -490,18 +557,22 @@ def _argument_brut(appel: ast.Call, cles_declarees: list[str] | None = None) -> 
                 "to_json",
                 "to_csv",
             }:
-                return nom
+                return nom, ""
         elif isinstance(n, ast.Name) and brut(n.id):
-            return n.id
+            return n.id, ""
+        elif isinstance(n, ast.Name) and provenance and provenance.get(n.id):
+            derivee = next((k for k in sorted(provenance[n.id]) if k != ETAT_ENTIER and brut(k)), None)
+            if derivee:
+                return derivee, n.id
         elif isinstance(n, ast.Attribute) and brut(n.attr):
-            return n.attr
+            return n.attr, ""
         elif (
             isinstance(n, ast.Subscript)
             and isinstance(n.slice, ast.Constant)
             and isinstance(n.slice.value, str)
             and brut(n.slice.value)
         ):
-            return n.slice.value
+            return n.slice.value, ""
         if isinstance(n, ast.Dict):
             pile.extend(v for v in n.values if v is not None)
             continue

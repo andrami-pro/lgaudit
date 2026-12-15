@@ -62,13 +62,25 @@ def sans_arguments(appel: str) -> str:
 class EffetDeclare:
     """Un effet de bord que le contrat autorise. `None` : le contrat ne se prononce pas."""
 
-    appel: str  # fin du nom pointé, tel qu'il est écrit dans le code (« client.query »)
+    appel: str = ""  # fin du nom pointé, tel qu'il est écrit dans le code (« client.query »)
+    outil: str = ""  # ou le nom d'un outil (« send_email_tool ») : l'un des deux, jamais les deux
     description: str = ""
     approbation: bool | None = None  # True : une interruption doit précéder, dans un nœud en amont
     idempotent: bool | None = None  # False : une clé d'idempotence est attendue
     sensible: bool | None = None
 
+    @property
+    def nom(self) -> str:
+        """Ce qui nomme l'effet au contrat et dans un `Task.md` : l'appel, ou le nom de l'outil."""
+        return self.appel or self.outil
+
+    @property
+    def designation(self) -> str:
+        return f"l'outil `{self.outil}`" if self.outil else f"l'effet `{self.appel}`"
+
     def correspond(self, texte: str) -> bool:
+        if not self.appel:
+            return False
         texte = sans_arguments(texte)
         return texte == self.appel or texte.endswith("." + self.appel)
 
@@ -103,6 +115,18 @@ class Contrat:
         """L'effet déclaré auquel correspond un appel ; le plus précis d'abord."""
         candidats = [e for e in self.effets if e.correspond(texte)]
         return max(candidats, key=lambda e: len(e.appel)) if candidats else None
+
+    def outil(self, nom: str) -> EffetDeclare | None:
+        """L'effet déclaré par `outil = "nom"`."""
+        return next((e for e in self.effets if e.outil and e.outil == nom), None)
+
+    def nomme(self, texte: str) -> EffetDeclare | None:
+        """L'effet qu'un `Task.md` nomme : un appel (fin du nom pointé) ou un outil."""
+        return self.effet(texte) or self.outil(texte)
+
+    @property
+    def outils(self) -> list[EffetDeclare]:
+        return [e for e in self.effets if e.outil]
 
 
 @dataclass
@@ -150,7 +174,7 @@ def lire_table(table: dict, source: str) -> Configuration:
 # --------------------------------------------------------------------------- contrat
 
 CLES_CONTRAT = {"agent", "objectif", "duree_fil_jours", "effets", "donnees", "evaluation", "versions"}
-CLES_EFFET = {"appel", "description", "approbation", "idempotent", "sensible"}
+CLES_EFFET = {"appel", "outil", "description", "approbation", "idempotent", "sensible"}
 CLES_DONNEES = {"cles_personnelles", "retention_jours", "traces_masquees"}
 CLES_EVALUATION = {"jeu", "en_ci", "suite"}
 
@@ -206,15 +230,25 @@ def lire_contrat(brut: object, source: str, erreurs: list[str]) -> Contrat:
         ou = f"[[contrat.effets]] n° {rang}"
         l_effet = _Lecteur(brut_effet, ou, source, erreurs, CLES_EFFET)
         appel = sans_arguments(l_effet.texte("appel").strip()).removesuffix("()").lstrip(".")
-        if not appel:
-            l_effet.erreur(f"{ou} n'a pas de champ `appel`")
+        outil = l_effet.texte("outil").strip()
+        if not appel and not outil:
+            l_effet.erreur(f"{ou} n'a pas de champ `appel` ni de champ `outil`")
             continue
-        if any(e.appel == appel for e in contrat.effets):
+        if appel and outil:
+            l_effet.erreur(
+                f"{ou} déclare à la fois `appel` et `outil` : un effet se déclare par l'un ou par l'autre"
+            )
+            continue
+        if appel and any(e.appel == appel for e in contrat.effets):
             l_effet.erreur(f"{ou} : l'appel « {appel} » est déclaré deux fois")
+            continue
+        if outil and any(e.outil == outil for e in contrat.effets):
+            l_effet.erreur(f"{ou} : l'outil « {outil} » est déclaré deux fois")
             continue
         contrat.effets.append(
             EffetDeclare(
                 appel=appel,
+                outil=outil,
                 description=l_effet.texte("description"),
                 approbation=l_effet.booleen("approbation"),
                 idempotent=l_effet.booleen("idempotent"),

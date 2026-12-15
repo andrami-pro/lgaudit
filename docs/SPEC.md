@@ -29,18 +29,21 @@ Les linters LangGraph existants sont de jeunes projets d'un seul auteur ; l'outi
 
 ```
 lgpact check [CHEMIN] [--format terminal|markdown|json|sarif] [--sortie FICHIER] [--import]
-lgpact diff --base REF [--head REF] [CHEMIN] [...mêmes options]
+lgpact diff --base REF [--head REF] [CHEMIN] [--gate new|all] [...mêmes options]
+lgpact contract [CHEMIN] [--write]              # proposer le contrat, ou le comparer au code
+lgpact migrate --base REF [--head REF] [CHEMIN] # écrire la migration additive (LGA101, LGA102)
 lgpact rules            # liste les règles avec code, famille, gravité par défaut, explication
 lgpact explain LGA201   # explication longue d'une règle, en français
 ```
 
 - Code de sortie : 0 porte ouverte, 1 porte fermée (au moins un constat bloquant non couvert par une dérogation), 2 erreur d'usage.
-- `diff` extrait le modèle du graphe aux deux révisions git (via `git show`/`git worktree`, sans toucher l'arbre de travail) et applique les règles de compatibilité ; il applique aussi les règles normales à la révision `head`.
-- Configuration : `[tool.lgpact]` dans `pyproject.toml` ou `lgpact.toml` : gravités surchargées, chemins exclus, liste des clés sensibles en plus, et **dérogations** (`regle`, `endroit`, `justification` obligatoire, `auteur`, `date`). Une dérogation sans justification est elle-même un constat bloquant.
+- `diff` extrait le modèle du graphe aux deux révisions git (via `git archive`, sans toucher l'arbre de travail) et applique les règles de compatibilité. Il applique les règles normales aux deux révisions, avec la configuration de `head`, et marque chaque constat de `head` **nouveau** ou **hérité** (déjà présent dans la base). Deux constats sont le même quand ils ont la même règle, le même fichier, le même nœud, la même clé et le même appel ; le numéro de ligne ne compte pas, un nœud renommé ou gardé sous son ancien nom reste le même. Un constat de compatibilité (LGA1xx) est nouveau par définition ; un constat qui bloque dans `head` et ne bloquait pas dans la base aussi.
+- La porte de `diff` se ferme pour un constat bloquant **nouveau** (`--gate new`, défaut) : sur un projet adopté avec une dette, elle dit ce que le changement relu introduit. `--gate all` la ferme pour tout constat bloquant, hérité ou non. `check` ne change pas : il ferme pour tous. Les graphes des deux révisions s'apparient par fichier, portée et variable, jamais par leur seul nom.
+- Configuration : `[tool.lgpact]` dans `pyproject.toml` ou `lgpact.toml` : gravités surchargées, chemins exclus, liste des clés sensibles en plus, et **dérogations** (`regle`, `endroit`, `justification` obligatoire, `auteur`, `date`). `endroit` : fichier, motif de fichiers, `fichier:ligne`, nœud, clé, graphe, `graphe:nœud`, `fichier:nœud`, `fichier:graphe:nœud`. Une dérogation sans justification est elle-même un constat bloquant.
 
 ## 5. Le modèle du graphe (extraction statique)
 
-À partir de l'AST Python : appels `StateGraph(...)` (et `MessagesState`), `add_node`, `add_edge`, `add_conditional_edges` (avec ou sans `path_map`), `add_sequence`, `set_entry_point`/`START`, `END`, `compile(checkpointer=..., interrupt_before/after=...)`, classes d'état (`TypedDict`, Pydantic, dataclass) avec types et réducteurs `Annotated[..., réducteur]`, fonctions de nœud et ce qu'elles contiennent (`interrupt(...)`, appels qui ressemblent à des effets de bord, `Command(goto=...)`), sous-graphes passés comme nœuds, `recursion_limit`, configuration des traces (variables `LANGSMITH_*`, `LANGFUSE_*`, OpenTelemetry) et des modèles (`init_chat_model`, classes `Chat*` en dur). Ce qui ne peut pas être résolu statiquement est marqué « inconnu » et ne produit jamais de faux constat bloquant. `--import` complète par `graph.get_graph()` quand l'équipe l'autorise.
+À partir de l'AST Python : appels `StateGraph(...)` (et `MessagesState`), `add_node`, `add_edge`, `add_conditional_edges` (avec ou sans `path_map`), `add_sequence`, `set_entry_point`/`START`, `END`, `compile(checkpointer=..., interrupt_before/after=...)`, classes d'état (`TypedDict`, Pydantic, dataclass) avec types et réducteurs `Annotated[..., réducteur]`, fonctions de nœud et ce qu'elles contiennent (`interrupt(...)`, appels qui ressemblent à des effets de bord, `Command(goto=...)`), sous-graphes passés comme nœuds, outils du projet (`@tool`, `StructuredTool`, listes passées à `bind_tools`, `ToolNode` ou à un dictionnaire `tools_by_name`) et appels qui les exécutent, provenance des variables locales d'un nœud par rapport aux clés d'état, `recursion_limit`, configuration des traces (variables `LANGSMITH_*`, `LANGFUSE_*`, OpenTelemetry) et des modèles (`init_chat_model`, classes `Chat*` en dur). Ce qui ne peut pas être résolu statiquement est marqué « inconnu » et ne produit jamais de faux constat bloquant. `--import` complète par `graph.get_graph()` quand l'équipe l'autorise.
 
 ## 6. Catalogue des règles v0.1
 
@@ -56,8 +59,8 @@ Gravité par défaut entre crochets. Chaque règle : code, titre, explication co
 **Rejeu**
 - LGA201 [bloquant] Effet de bord placé avant `interrupt()` dans le même nœud.
 - LGA202 [bloquant] `interrupt()` ou `interrupt_before/after` sans checkpointer au `compile`.
-- LGA203 [avertissement] Effet de bord sans clé d'idempotence passée à l'appel (une clé nulle ou jamais passée ne compte pas).
-- LGA204 [avertissement] Effet de bord sensible (exécution de requête, envoi, écriture) sans nœud d'approbation humaine en amont ; bloquant quand le contrat déclare l'effet `approbation = true` et qu'un chemin saute l'interruption.
+- LGA203 [avertissement] Effet de bord sans clé d'idempotence passée à l'appel (une clé nulle ou jamais passée ne compte pas) ; un constat par appel distinct du nœud.
+- LGA204 [avertissement] Effet de bord sensible (exécution de requête, envoi, écriture) sans nœud d'approbation humaine en amont ; bloquant quand le contrat déclare l'effet `approbation = true` et qu'un chemin saute l'interruption. Un effet déclaré par `outil` est suivi jusqu'aux appels qui exécutent l'outil (`tools_by_name[nom]`, `tool.invoke`, `ToolNode`) et aux filtres par nom du nœud ; l'indécidable sort en LGA003.
 
 **Données personnelles**
 - LGA301 [bloquant] Clé d'état au nom de donnée personnelle (liste FR/EN extensible : salaire, rémunération, nir, numéro de sécurité sociale, iban, email, téléphone, adresse, date de naissance, santé, arrêt maladie, handicap…) persistée par un checkpointer sans politique de purge détectée.
@@ -85,14 +88,14 @@ Gravité par défaut entre crochets. Chaque règle : code, titre, explication co
 
 ## 7. Rapports
 
-- **Terminal** : résumé par famille, constats triés par gravité, porte en dernière ligne.
+- **Terminal** : résumé par famille, constats triés par gravité, porte en dernière ligne. Dans `diff` : les constats nouveaux en détail, les constats hérités dans une section à part, résumés par règle avec leur nombre, et la dernière ligne dit combien sont nouveaux et combien hérités.
 - **Markdown, en français** : en-tête (projet, révision, date, porte) ; « Pour l'équipe technique » (constats avec endroit, explication, correction, dérogations appliquées et leur justification) ; « Pour le PO et le DPO » (en langage non technique : risques RGPD, traçabilité, ce qui bloque la mise en production et pourquoi) ; le **diagramme Mermaid** du graphe généré par lgpact, nœuds touchés par un constat mis en évidence.
-- **JSON** stable et documenté ; **SARIF** pour l'onglet sécurité de GitHub/GitLab.
+- **JSON** stable et documenté ; **SARIF** pour l'onglet sécurité de GitHub/GitLab. Dans `diff`, chaque constat porte son origine : `"origine": "nouveau" | "herite"` en JSON (avec `"porte_sur": "nouveaux" | "tous"` et les deux décomptes dans `resume`), `baselineState` `new` ou `unchanged` en SARIF, une section « Hérités de … » en Markdown.
 - Messages en français, codes de règle en anglais technique (`LGA201`).
 
 ## 8. Intégrations
 
-- `action.yml` (GitHub Action composite) : `uses: andrami-pro/lgpact@v0` lance `check` et `diff` contre la branche cible, publie le SARIF et le rapport en résumé de job.
+- `action.yml` (GitHub Action composite) : `uses: andrami-pro/lgpact@v0` lance `check` et `diff` contre la branche cible, publie le SARIF et le rapport en résumé de job. L'entrée `gate` (`new` par défaut, `all`) choisit ce qui ferme la porte de la comparaison.
 - Exemple GitLab CI dans la documentation.
 - `pre-commit` hook.
 - Skills dans `skills/` : `lgpact-explain` (prend un constat JSON, explique en français, propose un correctif minimal, ne modifie rien sans accord) et `lgpact-audit` (lance l'audit et parcourt les constats avec l'utilisateur). Format `SKILL.md` compatible Claude Code et Pi ; `make install-skills` les copie dans `~/.claude/skills/` et `~/.pi/agent/skills/`.

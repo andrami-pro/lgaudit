@@ -73,7 +73,12 @@ REGLES: list[Regle] = [
         "s'appliquer au graphe. Quand "
         "le projet importe langgraph, langchain ou deepagents sans qu'aucun graphe ne soit lu, aucune règle "
         "de rejeu, de données ou d'hygiène ne s'applique : la porte reste ouverte sans que rien n'ait été "
-        "vérifié. Ce constat le dit, dans tous les formats de rapport. Il passe en bloquant par "
+        "vérifié. Ce constat le dit, dans tous les formats de rapport. Avec un contrat, deux autres cas : "
+        "« effet déclaré non vérifié », quand un effet du contrat (`appel` ou `outil`) existe dans le code "
+        "mais n'a pu être rattaché à aucun nœud, donc à aucune règle de rejeu ; et « outil non vérifié », "
+        "quand un outil déclaré `approbation = true` ou `idempotent = false` passe par un appel que lgpact "
+        "ne sait pas trancher (liste d'outils ou filtre par nom illisible, `interrupt()` dans une branche, "
+        "corps de l'outil hors du projet). Il passe en bloquant par "
         '`[gravites] LGA003 = "bloquant"` pour qu\'une CI refuse un audit partiel.',
         "Vérifier cette partie à la main (effets de bord avant `interrupt()`, checkpointer, rétention), "
         "ou l'écrire avec `StateGraph` pour que lgpact la lise. Pour un checkpointer non identifié : "
@@ -184,8 +189,10 @@ REGLES: list[Regle] = [
         "chaîne vide, ou une variable `cle_idempotence` calculée mais jamais passée à l'appel, ne protège "
         "de rien : le constat le dit. En tiennent lieu un upsert, un `ON CONFLICT` ou un `MERGE` écrits "
         "dans une requête ou un nom d'appel, et un test « déjà fait » dans une condition ; un commentaire "
-        "ou une docstring ne comptent pas. Avec un contrat, `idempotent = false` sur un effet déclaré "
-        "attend cette clé, et `idempotent = true` lève le constat.",
+        "ou une docstring ne comptent pas. Un nœud qui a plusieurs effets sans clé reçoit un constat par "
+        "appel distinct. Avec un contrat, `idempotent = false` sur un effet déclaré attend cette clé, et "
+        "`idempotent = true` lève le constat ; sur un effet déclaré par `outil`, la clé est cherchée dans "
+        "les appels du corps de l'outil.",
         "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au "
         "service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.",
         "En cas d'incident technique, une action réelle peut être répétée.",
@@ -200,7 +207,12 @@ REGLES: list[Regle] = [
         "contenant `interrupt()` ou un `interrupt_before` sur tous les chemins qui mènent au nœud. Avec un "
         "contrat, `approbation = true` sur un effet déclaré exige cette validation : un seul chemin qui "
         "atteint l'effet sans passer par l'interruption (une arête qui saute le nœud d'approbation) rend le "
-        "constat bloquant, et le message écrit ce chemin. `approbation = false` lève le constat.",
+        "constat bloquant, et le message écrit ce chemin. `approbation = false` lève le constat. Un effet "
+        "déclaré par `outil` (ou un `appel` écrit dans le corps d'un outil) est suivi jusqu'aux appels "
+        "qui exécutent l'outil (`tools_by_name[nom]`, `tool.invoke`, `ToolNode`) : quand le nœud filtre "
+        'par nom (`if tool_call["name"] in hitl_tools`), l\'outil doit atteindre son appel après un '
+        "`interrupt()` du même passage, ou après un nœud d'approbation en amont. Ce qui ne se décide pas "
+        "sort en LGA003 « outil non vérifié ».",
         "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou "
         "sensible, et retirer toute arête qui mène à l'action sans passer par lui.",
         "Une action réelle est déclenchée par l'agent sans qu'un humain puisse la valider.",
@@ -268,7 +280,10 @@ REGLES: list[Regle] = [
         "protège (droits d'accès, masquage). Pour la traçabilité, une empreinte (hash) et un nombre de lignes "
         "suffisent à prouver ce qui a été renvoyé. Sans contrat, un résultat brut se reconnaît à son nom "
         "(`rows`, `resultats`…) ; quand le contrat déclare `donnees.cles_personnelles`, ce sont ces clés, "
-        "et elles seules, qui sont cherchées dans les journaux.",
+        "et elles seules, qui sont cherchées dans les journaux. Dans la fonction d'un nœud, une variable "
+        "locale qui dérive d'une telle clé d'état (affectation, appel, f-string, indice, dépaquetage) "
+        "compte comme elle. Les environnements d'évaluation (la suite déclarée au contrat, "
+        "`evals/**/tasks/`, `evals/**/commun/`) portent des données synthétiques : ils sont exclus.",
         "Journaliser `hash` et `len` du résultat plutôt que son contenu.",
         "Les journaux techniques contiennent des données qui devraient rester dans la base.",
     ),
@@ -287,6 +302,11 @@ REGLES: list[Regle] = [
         "signale un `interrupt()` dont la valeur cite une clé personnelle (clé d'état lue, clé de "
         "dictionnaire, attribut, ou l'état entier) quand des traces sont activées. Sans contrat la clé "
         "est reconnue à son nom ; avec `donnees.cles_personnelles`, ce sont ces clés, et elles seules. "
+        "Le nom d'une variable ne décide pas : dans la fonction du nœud, une variable locale qui dérive "
+        "d'une clé personnelle de l'état (`texte = formater(state[\"email\"])`, par affectation, appel, "
+        "f-string, indice ou dépaquetage) porte cette donnée, et le constat cite la clé d'origine et la "
+        "variable. Les graphes des environnements d'évaluation (la suite déclarée au contrat, "
+        "`evals/**/tasks/`, `evals/**/commun/`) sont exclus : leurs données sont synthétiques. "
         "Quand le contrat déclare `traces_masquees = true`, le constat est bloquant. Il est levé quand le "
         "projet masque le champ d'erreur : `anonymizer=` du client LangSmith (appliqué aussi à l'erreur), "
         "ou un traceur qui remplace `_get_stacktrace`. Ce qui passe par une empreinte ou un masque "
@@ -419,7 +439,8 @@ REGLES: list[Regle] = [
         "Le `Task.md` de chaque tâche nomme l'effet qu'elle couvre par une ligne "
         "`Effet du contrat : <appel>` (plusieurs appels se séparent par des virgules). Pour chaque "
         "`[[contrat.effets]]` déclaré `approbation = true` ou `idempotent = false`, lgpact cherche au "
-        "moins un `Task.md` qui le nomme, par la fin du nom pointé comme dans le code. Il cherche dans "
+        "moins un `Task.md` qui le nomme, par la fin du nom pointé comme dans le code, ou par le nom de "
+        "l'outil pour un effet déclaré par `outil`. Il cherche dans "
         "`[contrat.evaluation] suite` si elle est déclarée, sinon dans tous les `evals/*/tasks/*/Task.md` "
         "du projet. La règle vérifie que la tâche existe et dit ce qu'elle couvre ; elle ne la lance pas "
         "et ne lit pas son vérificateur. Sans contrat, elle ne produit rien.",
@@ -449,8 +470,11 @@ REGLES: list[Regle] = [
         "Un effet déclaré se retrouve dans le code par la fin de son nom pointé (`client.query` correspond à "
         "`self.client.query`). Si aucun appel ne correspond, l'appel a été renommé ou supprimé, ou le contrat "
         "contient une faute de frappe. Dans les trois cas, les vérifications attachées à cet effet "
-        "(approbation, idempotence, rejeu) ne s'appliquent plus à rien.",
-        "Corriger `appel` pour qu'il reprenne le nom écrit dans le code, ou retirer l'entrée du contrat.",
+        "(approbation, idempotence, rejeu) ne s'appliquent plus à rien. Un effet déclaré par `outil` se "
+        "retrouve par le nom de l'outil : une fonction ou une classe `@tool`, un `StructuredTool`, ou à "
+        "défaut ce nom écrit en clair dans le code.",
+        "Corriger `appel` (ou `outil`) pour qu'il reprenne le nom écrit dans le code, ou retirer l'entrée "
+        "du contrat.",
         "La liste des actions autorisées de l'agent ne correspond plus à ce qu'il fait.",
     ),
 ]

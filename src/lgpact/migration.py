@@ -37,6 +37,7 @@ class Source:
     chemin: str
     texte: str
     arbre: ast.Module | None
+    _portees: dict[int, str] | None = None
 
     @classmethod
     def lire(cls, dossier: Path, relatif: str) -> Source:
@@ -55,7 +56,25 @@ class Source:
             return ""
         return lignes[ligne - 1][: len(lignes[ligne - 1]) - len(lignes[ligne - 1].lstrip())]
 
-    def appels(self, methodes: tuple[str, ...], nom: str, variable: str) -> list[ast.Call]:
+    def portees(self) -> dict[int, str]:
+        """La portée où chaque appel du fichier est écrit (« <module> », « construire », « Classe.methode »)."""
+        if self._portees is None:
+            self._portees = {}
+            if self.arbre is not None:
+                self._visiter(self.arbre, "<module>")
+        return self._portees
+
+    def _visiter(self, noeud: ast.AST, portee: str) -> None:
+        assert self._portees is not None
+        for enfant in ast.iter_child_nodes(noeud):
+            if isinstance(enfant, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                self._visiter(enfant, enfant.name if portee == "<module>" else f"{portee}.{enfant.name}")
+                continue
+            if isinstance(enfant, ast.Call):
+                self._portees[id(enfant)] = portee
+            self._visiter(enfant, portee)
+
+    def nomment(self, methodes: tuple[str, ...], nom: str) -> list[ast.Call]:
         """Les appels `x.add_node("nom", …)` ou `x.add_edge("nom", …)` du fichier, dans l'ordre."""
         if self.arbre is None:
             return []
@@ -68,9 +87,39 @@ class Source:
             and premier_argument(n) is not None
             and nom_argument(premier_argument(n)) == nom
         ]
-        # Deux graphes d'un même fichier peuvent porter le même nom de nœud : la variable départage.
-        du_graphe = [n for n in trouves if ast.unparse(n.func.value) == variable]  # type: ignore[union-attr]
-        return sorted(du_graphe or trouves, key=lambda n: (n.lineno, n.col_offset))
+        return sorted(trouves, key=lambda n: (n.lineno, n.col_offset))
+
+    def ident_vise(self, appel: ast.Call, g: Graphe) -> str:
+        """L'identité (`fichier::portée::variable`) du graphe sur lequel cet appel est écrit.
+
+        Dans une chaîne `StateGraph(…).add_node(…)`, la variable n'apparaît pas : c'est la ligne du
+        `StateGraph(…)` qui dit si la chaîne est celle de `g`.
+        """
+        racine = recepteur_racine(appel)
+        portee = self.portees().get(id(appel), "<module>")
+        if isinstance(racine, ast.Call):
+            return (
+                g.ident if racine.lineno == g.ligne else f"{self.chemin}::{portee}::<chaîne:{racine.lineno}>"
+            )
+        return f"{self.chemin}::{portee}::{ast.unparse(racine)}"
+
+    def appels(self, methodes: tuple[str, ...], nom: str, g: Graphe) -> list[ast.Call]:
+        """Les appels qui nomment `nom` sur le graphe `g` : même fichier, même portée, même variable.
+
+        Plusieurs graphes d'un fichier peuvent porter le même nom de nœud, sous la même variable dans
+        deux fonctions : la portée départage. À défaut, tous les appels du fichier qui nomment `nom`.
+        """
+        trouves = self.nomment(methodes, nom)
+        du_graphe = [n for n in trouves if self.ident_vise(n, g) == g.ident]
+        return du_graphe or trouves
+
+
+def recepteur_racine(appel: ast.Call) -> ast.AST:
+    """`g.add_node(a).add_edge(b, c)` → `g` ; `StateGraph(E).add_node(a)` → l'appel `StateGraph(E)`."""
+    expr = appel.func.value  # type: ignore[union-attr]
+    while isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute):
+        expr = expr.func.value
+    return expr
 
 
 def premier_argument(appel: ast.Call) -> ast.AST | None:
@@ -154,8 +203,9 @@ class Migration:
         self.duree_declaree = bool(contrat and contrat.duree_fil_jours)
         self.retrait = self.aujourd_hui + dt.timedelta(days=self.duree)
         self._sources: dict[tuple[bool, str], Source] = {}
+        # Par identité (fichier, portée, variable) : plusieurs fichiers peuvent définir un graphe du même nom.
         paires, _ = apparier(self.base, self.tete)
-        self.paires = {nouveau.nom: (ancien, nouveau) for ancien, nouveau in paires}
+        self.paires = {nouveau.ident: (ancien, nouveau) for ancien, nouveau in paires}
 
     def source(self, relatif: str, base: bool = False) -> Source:
         cle = (base, relatif)
@@ -206,15 +256,15 @@ class Migration:
         disparus: dict[str, list[Constat]] = {}
         for c in concernes:
             if c.code == "LGA101" and c.details.get("revision") == "base":
-                disparus.setdefault(c.endroit.graphe, []).append(c)
+                disparus.setdefault(c.details["graphe_base"], []).append(c)
             elif c.code == "LGA101":
                 s += self.noeud(c)
             elif c.code == "LGA102":
                 s += self.cle(c)
             else:
                 s += self.sans_migration(c)
-        for nom, groupe in disparus.items():
-            s += self.graphe_disparu(nom, groupe)
+        for groupe in disparus.values():
+            s += self.graphe_disparu(groupe[0].endroit.graphe, groupe)
         s += [
             "## Vérifier",
             "",
@@ -229,19 +279,28 @@ class Migration:
 
     def noeud(self, c: Constat) -> list[str]:
         nom, renomme = c.endroit.noeud, c.details.get("renomme_en", "")
-        ancien, nouveau = self.paires[c.endroit.graphe]
-        s = [f"## LGA101 · nœud « {nom} » (graphe `{nouveau.nom}`)", "", c.message, ""]
-        lignes = self.fragment_renomme(nom, renomme, nouveau) if renomme else None
-        if lignes is None:
-            lignes = self.fragment_supprime(nom, ancien, nouveau)
-        s += lignes
+        ancien, nouveau = self.paires[c.details["graphe_ident"]]
+        s = [f"## LGA101 · nœud « {nom} » (graphe `{nouveau.nom}`, `{nouveau.fichier}`)", "", c.message, ""]
+        doublon = self.deja_enregistre(nom, nouveau)
+        if doublon:
+            # Ajouter le fragment enregistrerait le nœud deux fois : LangGraph refuse à la construction.
+            s += doublon
+        elif renomme:
+            # La déduction du renommage est celle de `lgpact diff` (`renomme_en`) : le document ne la refait pas.
+            s += self.fragment_renomme(nom, renomme, nouveau) or self.renomme_sans_fragment(
+                nom, renomme, nouveau
+            )
+        else:
+            s += self.fragment_supprime(nom, ancien, nouveau)
         if nom in ancien.interrupt_before + ancien.interrupt_after:
             s += [
                 f"`compile()` citait « {nom} » dans `interrupt_before` ou `interrupt_after` : l'y remettre, à "
                 "côté du nouveau nom.",
                 "",
             ]
-        s += self.derogation(nom, renomme)
+        if not doublon:
+            modele = nouveau.noeuds[renomme] if renomme else ancien.noeuds[nom]
+            s += self.derogation(nom, renomme, modele.fichier, nouveau)
         if nom in ancien.interruptions:
             s += [
                 f"`lgpact diff` signalera encore LGA105 (avertissement) pour les arêtes qui menaient à "
@@ -250,15 +309,52 @@ class Migration:
             ]
         return s
 
+    def deja_enregistre(self, nom: str, nouveau: Graphe) -> list[str]:
+        """Le fichier de la révision migrée enregistre déjà ce nom de nœud : pas de fragment à proposer.
+
+        `lgpact diff` dit que le nœud a disparu du graphe, mais un `add_node("nom", …)` sur la même
+        variable existe dans le fichier (dans une fonction auxiliaire, par exemple) et lgpact ne l'a
+        pas rattaché au graphe. Un `add_node` écrit pour un autre graphe du fichier ne compte pas.
+        """
+        source = self.source(nouveau.fichier)
+        autres = {g.ident for g in self.tete.graphes if g.ident != nouveau.ident}
+        variable = variable_du_graphe(nouveau)
+        deja = [
+            n
+            for n in source.nomment(("add_node",), nom)
+            if (vise := source.ident_vise(n, nouveau)) not in autres and vise.rsplit("::", 1)[-1] == variable
+        ]
+        if not deja:
+            return []
+        return [
+            f"Pas de fragment proposé : `{nouveau.fichier}` enregistre déjà un nœud « {nom} » "
+            f"(`{fragment(source, deja[0])}`, ligne {deja[0].lineno}) que lgpact n'a pas su rattacher au graphe "
+            f"`{nouveau.nom}`. L'ajouter une seconde fois lèverait une erreur à la construction du graphe. "
+            "À vérifier à la main : si cet appel s'exécute bien sur ce graphe, le nœud existe toujours et "
+            "LGA101 se lève par une dérogation justifiée ; sinon, l'y rattacher.",
+            "",
+        ]
+
+    def renomme_sans_fragment(self, nom: str, renomme: str, nouveau: Graphe) -> list[str]:
+        """Le renommage est reconnu, mais l'`add_node` du nouveau nom n'est pas écrit en clair."""
+        fonction = nouveau.noeuds[renomme].fonction
+        cible = fonction.nom if fonction and fonction.nom else "…"
+        return [
+            f"« {nom} » est devenu « {renomme} », mais l'appel `add_node` qui enregistre « {renomme} » n'est pas "
+            f"écrit en clair dans `{nouveau.fichier}` : pas de fragment automatique. À la main : enregistrer "
+            f'aussi l\'ancien nom sur la même fonction, `{variable_du_graphe(nouveau)}.add_node("{nom}", '
+            f"{cible})`, avec les mêmes arêtes sortantes que « {renomme} ».",
+            "",
+        ]
+
     def fragment_renomme(self, nom: str, renomme: str, nouveau: Graphe) -> list[str] | None:
         """Garder l'ancien nom comme nœud qui pointe sur la nouvelle fonction, avec les mêmes sorties."""
         source = self.source(nouveau.fichier)
-        variable = variable_du_graphe(nouveau)
-        ajouts = source.appels(("add_node",), renomme, variable)
+        ajouts = source.appels(("add_node",), renomme, nouveau)
         if not ajouts:
             return None
         ajout = ajouts[0]
-        aretes = source.appels(METHODES_ARETES, renomme, variable)
+        aretes = source.appels(METHODES_ARETES, renomme, nouveau)
         chaine_ = isinstance(ajout.func.value, ast.Call)  # type: ignore[union-attr]
         marge = "" if chaine_ else source.indentation(ajout.lineno)
         commentaire = (
@@ -293,8 +389,7 @@ class Migration:
     def fragment_supprime(self, nom: str, ancien: Graphe, nouveau: Graphe) -> list[str]:
         """Remettre le nœud tel qu'il était dans la révision de référence."""
         source = self.source(ancien.fichier, base=True)
-        variable = variable_du_graphe(ancien)
-        ajouts = source.appels(("add_node",), nom, variable)
+        ajouts = source.appels(("add_node",), nom, ancien)
         if not ajouts:
             return [
                 f"Pas de fragment automatique : dans `{self.ref_base}`, « {nom} » n'était pas ajouté par un "
@@ -302,7 +397,7 @@ class Migration:
                 "main, tels qu'ils étaient.",
                 "",
             ]
-        aretes = source.appels(METHODES_ARETES, nom, variable)
+        aretes = source.appels(METHODES_ARETES, nom, ancien)
         commentaire = f"  # conservé pour les fils en pause ; à retirer après le {self.retrait}"
         marge = self.source(nouveau.fichier).indentation(nouveau.compile_ligne or nouveau.ligne)
         code = [marge + fragment(source, ajouts[0]) + commentaire]
@@ -341,19 +436,32 @@ class Migration:
             ]
         return s
 
-    def derogation(self, nom: str, renomme: str) -> list[str]:
+    def endroit_derogation(self, nom: str, fichier: str, nouveau: Graphe) -> str:
+        """L'endroit le plus étroit que le format des dérogations admet : `fichier.py:nœud`.
+
+        Le nom seul couvrirait les nœuds homonymes des autres fichiers. Quand un autre graphe du même
+        fichier a un nœud de ce nom, le graphe s'ajoute : `fichier.py:graphe:nœud`.
+        """
+        homonyme = any(
+            g.ident != nouveau.ident and nom in g.noeuds and g.noeuds[nom].fichier == fichier
+            for g in self.tete.graphes
+        )
+        return f"{fichier}:{nouveau.nom}:{nom}" if homonyme else f"{fichier}:{nom}"
+
+    def derogation(self, nom: str, renomme: str, fichier_noeud: str, nouveau: Graphe) -> list[str]:
         raison = f"Ancien nom du nœud « {renomme} »" if renomme else "Nœud retiré du parcours"
         fichier = self.config.source or "lgpact.toml"
         return [
             f"« {nom} » n'a plus d'arête entrante : LGA402 (nœud inaccessible) le signalera. Dérogation à "
-            f"coller dans `{fichier}` :",
+            f"coller dans `{fichier}` (l'endroit nomme le fichier : un nœud « {nom} » d'un autre fichier "
+            "n'est pas couvert) :",
             "",
             *bloc(
                 "toml",
                 [
                     f"[[{self.prefixe}derogations]]",
                     'regle = "LGA402"',
-                    f"endroit = {chaine(nom)}",
+                    f"endroit = {chaine(self.endroit_derogation(nom, fichier_noeud, nouveau))}",
                     "justification = "
                     + chaine(
                         f"{raison}, conservé pour les fils en pause ; à retirer après le "
@@ -369,7 +477,7 @@ class Migration:
         noeuds = ", ".join(f"« {c.endroit.noeud} »" for c in constats)
         fichier = constats[0].endroit.fichier
         return [
-            f"## LGA101 · graphe « {nom} » disparu",
+            f"## LGA101 · graphe « {nom} » disparu (`{fichier}`)",
             "",
             f"Pas de migration automatique : le graphe entier a disparu ({noeuds}), il n'y a plus de "
             "construction où remettre ses nœuds. À la main : restaurer le fichier "
@@ -382,7 +490,7 @@ class Migration:
 
     def cle(self, c: Constat) -> list[str]:
         nom, renommee = c.endroit.cle, c.details.get("renommee_en", "")
-        ancien, nouveau = self.paires[c.endroit.graphe]
+        ancien, nouveau = self.paires[c.details["graphe_ident"]]
         a, b = ancien.etat, nouveau.etat
         assert a is not None and b is not None
         ligne, notes = self.declaration(a.cles[nom], b)

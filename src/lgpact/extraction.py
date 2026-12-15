@@ -29,6 +29,7 @@ from lgpact.modele import (
     Graphe,
     Noeud,
 )
+from lgpact.provenance import ETAT_ENTIER, provenance_etat, variables_derivees
 
 FONCTIONS = ast.FunctionDef | ast.AsyncFunctionDef
 METHODES_GRAPHE = {
@@ -163,6 +164,7 @@ class Index:
         self.contrat = contrat  # les effets déclarés par l'équipe, s'il y en a
         self.par_nom = {m.nom: m for m in modules}
         self._appels: dict[str, list[tuple[Portee, ast.Call]]] = {}
+        self._outils: list | None = None  # les outils du projet, lus une fois (lgpact.outils)
 
     def appels(self, module: Module) -> list[tuple[Portee, ast.Call]]:
         """Tous les appels d'un module, chacun avec la portée où il est écrit."""
@@ -558,7 +560,13 @@ def renseigner_action(noeud: Noeud, action: ast.AST, portee: Portee, index: Inde
     if isinstance(action, ast.Call):
         nom_appel = texte(action.func).split(".")[-1]
         if nom_appel in {"ToolNode", "ValidationNode"}:
+            from lgpact import outils
+
             noeud.outils = True
+            liste = action.args[0] if action.args else None
+            liste = next((kw.value for kw in action.keywords if kw.arg == "tools"), liste)
+            noms, complet = outils.resoudre(liste, portee, index)
+            noeud.outils_noms = sorted(noms) if complet else None
             return
         if nom_appel in {"create_react_agent", "create_agent", "create_supervisor", "create_swarm"}:
             noeud.sous_graphe = True
@@ -1222,10 +1230,14 @@ def controle_idempotence(definition: ast.AST) -> bool:
     return False
 
 
-def charge_interruption(appel: ast.Call, portee: Portee, etat: str) -> ChargeInterruption:
+def charge_interruption(
+    appel: ast.Call, portee: Portee, etat: str, provenance: dict[str, set[str]] | None = None
+) -> ChargeInterruption:
     """Ce que la valeur passée à `interrupt()` cite : clés d'état, noms, attributs.
 
     Ce qui passe par une empreinte ou un masque (`hash`, `len`, `masquer`…) n'est pas compté.
+    `provenance` dit de quelles clés d'état dérivent les variables locales de la fonction : une
+    variable citée qui dérive de `state["email"]` porte cette donnée, quel que soit son nom.
     """
     charge = ChargeInterruption(ligne=appel.lineno)
     valeur = (
@@ -1233,6 +1245,10 @@ def charge_interruption(appel: ast.Call, portee: Portee, etat: str) -> ChargeInt
     )
     if valeur is None:
         return charge
+    if etat and provenance:
+        charge.derivees = variables_derivees(valeur, etat, provenance)
+        if any(ETAT_ENTIER in cles for cles in charge.derivees.values()):
+            charge.etat_entier = True
 
     def sure(n: ast.AST) -> bool:
         return isinstance(n, ast.Call) and bool(
@@ -1328,6 +1344,7 @@ def analyser_fonction(
     positionnels = positionnels[1:] if positionnels[:1] in (["self"], ["cls"]) else positionnels
     param_etat = positionnels[0] if positionnels and profondeur == 0 else ""
 
+    provenance = provenance_etat(definition, param_etat)
     controles = [controle_idempotence(definition)]
     positions_interrupt: list[ast.AST] = []
     effets: list[tuple[EffetDeBord, ast.AST]] = []
@@ -1337,7 +1354,7 @@ def analyser_fonction(
             if est_interrupt(appel, module):
                 fn.interruptions.append(appel.lineno)
                 positions_interrupt.append(appel)
-                fn.charges.append(charge_interruption(appel, portee_interne, param_etat))
+                fn.charges.append(charge_interruption(appel, portee_interne, param_etat, provenance))
                 continue
             if t.split(".")[-1] == "Command":
                 lire_command(fn, appel, connues, litteral is not None)
@@ -1364,7 +1381,10 @@ def analyser_fonction(
                         appel,
                     )
                 )
-                continue
+                # `send_email(...)` est reconnu à son nom, mais c'est une fonction du projet : un effet
+                # que le contrat déclare dans son corps (`service.send().execute`) reste à rattacher.
+                if not (index.contrat and isinstance(appel.func, ast.Name)):
+                    continue
             # Une fonction du projet appelée par le nœud : on regarde dedans (deux niveaux)
             if profondeur < 2 and isinstance(appel.func, ast.Name):
                 trouve = portee_interne.chercher_fonction(appel.func.id)
@@ -1372,6 +1392,10 @@ def analyser_fonction(
                     m2, d2, p2 = trouve
                     p2 = p2 or Portee(m2, "<module>", m2.arbre.body)
                     sous = analyser_fonction(d2, m2, p2, index, appel.func.id, profondeur + 1)
+                    if categorie:
+                        # L'appel compte déjà pour lui-même : seuls les effets déclarés s'y ajoutent.
+                        sous.effets_tous = [e for e in sous.effets_tous if e.declare]
+                        sous.interruptions, sous.charges, sous.idempotence = [], [], False
                     controles.append(sous.idempotence)
                     for e in sous.effets_tous:
                         effets.append(
@@ -1399,11 +1423,18 @@ def analyser_fonction(
     fn.effets_tous = [e for e, _ in effets]
     fn.empreinte = hashlib.sha256("".join(ast.dump(i) for i in corps).encode()).hexdigest()[:16]
     fn.idempotence = any(controles)
-    if positions_interrupt and isinstance(definition, FONCTIONS):
-        parents = carte_parents(definition)
+    parents = carte_parents(definition) if isinstance(definition, FONCTIONS) and effets else {}
+    if positions_interrupt and parents:
         for effet, appel in effets:
             if any(precede(appel, i, parents) for i in positions_interrupt):
                 fn.effets.append(effet)
+    if profondeur == 0 and parents:
+        from lgpact import outils
+
+        # `tool.invoke(args)` : quels outils du projet cet appel peut exécuter, et après quelle interruption.
+        for effet, appel in effets:
+            if effet.categorie == "outil" and not effet.via and isinstance(appel, ast.Call):
+                effet.execution = outils.execution(appel, portee_interne, index, positions_interrupt, parents)
     return fn
 
 

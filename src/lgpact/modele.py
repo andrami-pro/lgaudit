@@ -47,6 +47,7 @@ class EffetDeBord:
     declare: str = ""  # l'`appel` du contrat auquel il correspond, s'il est déclaré
     cle: str = ""  # clé d'idempotence passée à l'appel : « passee », « nulle » (None ou vide) ou ""
     cle_texte: str = ""  # comment la clé est écrite dans l'appel
+    execution: ExecutionOutil | None = None  # `tool.invoke(...)` : les outils que cet appel peut exécuter
 
     @property
     def reconnu(self) -> bool:
@@ -59,12 +60,53 @@ class EffetDeBord:
 
 
 @dataclass
+class ExecutionOutil:
+    """Un appel qui exécute un outil choisi à l'exécution (`tools_by_name[nom].invoke(args)`).
+
+    `noms` liste les outils qui peuvent arriver à cet appel, une fois lus les filtres par nom du nœud
+    (`if tool_call["name"] in hitl_tools`). `connus` est faux quand la liste des outils ou un filtre
+    n'a pas pu être lu : `noms` n'est alors pas exhaustive, et seuls `exclus` sont sûrs.
+    """
+
+    ligne: int
+    noms: list[str] = field(default_factory=list)
+    exclus: list[str] = field(default_factory=list)  # outils qu'un filtre écarte de cet appel
+    connus: bool = False
+    interruption: str = "non"  # un interrupt() précède dans le même passage : « oui », « non », « indecis »
+    raison: str = ""  # ce qui n'a pas pu être lu, quand `connus` est faux ou l'interruption indécise
+    filtre_illisible: bool = False  # un test sur le nom de l'outil précède l'appel et n'a pas pu être lu
+
+    def possible(self, outil: str) -> bool | None:
+        """Cet outil peut-il s'exécuter ici ? None : indécidable."""
+        if outil in self.exclus:
+            return False
+        if self.filtre_illisible:
+            return None  # un filtre par nom que lgpact n'a pas lu peut l'écarter
+        if outil in self.noms:
+            return True
+        return False if self.connus else None
+
+
+@dataclass
+class Outil:
+    """Un outil du projet : fonction `@tool`, `StructuredTool`, `Tool`."""
+
+    nom: str  # le nom que le modèle appelle
+    fichier: str
+    ligne: int
+    variable: str = ""  # le nom Python qui le porte
+    fonction: Fonction | None = None  # ce que lgpact a lu dans son corps ; None : corps hors du projet
+
+
+@dataclass
 class ChargeInterruption:
     """La valeur passée à un `interrupt()` : ce qu'elle cite de l'état."""
 
     ligne: int
     noms: list[str] = field(default_factory=list)  # clés et noms cités dans la valeur
     etat_entier: bool = False  # l'état complet est passé tel quel
+    # Variables locales citées qui dérivent de l'état : nom -> clés d'état lues pour les calculer.
+    derivees: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -92,6 +134,7 @@ class Noeud:
     fonction: Fonction | None = None
     sous_graphe: bool = False
     outils: bool = False  # ToolNode
+    outils_noms: list[str] | None = None  # outils passés au ToolNode ; None : liste non lue
 
     @property
     def interrompt(self) -> bool:
@@ -210,7 +253,8 @@ class Projet:
     traces: list[str] = field(default_factory=list)  # où des traces sont activées ou prévues
     masquage: list[str] = field(default_factory=list)  # où un masquage des traces est configuré
     masquage_erreurs: list[str] = field(default_factory=list)  # où le champ d'erreur des traces est masqué
-    journaux_bruts: list[Endroit] = field(default_factory=list)
+    # (endroit, variable locale journalisée quand la valeur dérive d'une clé d'état, sinon "")
+    journaux_bruts: list[tuple[Endroit, str]] = field(default_factory=list)
     modeles_en_dur: list[tuple[Endroit, str]] = field(default_factory=list)
     modeles_configures: list[Endroit] = field(default_factory=list)
     evals: list[str] = field(default_factory=list)
@@ -226,3 +270,8 @@ class Projet:
     imports_agents: list[str] = field(default_factory=list)  # fichiers qui importent langgraph, langchain…
     non_modelises: list[tuple[Endroit, str]] = field(default_factory=list)
     appels_declares: set[str] = field(default_factory=set)  # effets du contrat vus dans le code
+    appels_vus: dict[str, str] = field(default_factory=dict)  # effet déclaré -> premier « fichier:ligne »
+    outils: dict[str, Outil] = field(default_factory=dict)  # outils définis dans le projet, par nom
+    outils_cites: dict[str, str] = field(default_factory=dict)  # nom d'outil déclaré -> « fichier:ligne »
+    # Fichiers Python des environnements d'évaluation (données synthétiques) : hors données personnelles.
+    environnements_evaluation: set[str] = field(default_factory=set)

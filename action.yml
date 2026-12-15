@@ -15,6 +15,9 @@ inputs:
   config:
     description: "Optional configuration file (defaults to lgpact.toml or [tool.lgpact] in pyproject.toml)."
     default: ""
+  gate:
+    description: "What closes the gate when comparing against `base`: `new` (default) only blocking findings introduced by the change; `all` any blocking finding, including those already present in the base revision. Without `base`, `lgpact check` always closes on all blocking findings."
+    default: "new"
   args:
     description: "Extra arguments passed to lgpact (e.g. --sans-reseau)."
     default: ""
@@ -55,6 +58,7 @@ runs:
         LGA_BASE: ${{ inputs.base || (github.base_ref && format('origin/{0}', github.base_ref)) || '' }}
         LGA_CONFIG: ${{ inputs.config }}
         LGA_ARGS: ${{ inputs.args }}
+        LGA_GATE: ${{ inputs.gate }}
       run: |
         set +e
         sarif="$RUNNER_TEMP/lgpact.sarif"
@@ -64,7 +68,7 @@ runs:
         if [ -n "$LGA_BASE" ]; then
           branche="${LGA_BASE#origin/}"
           git -C "$LGA_PATH" fetch --quiet --no-tags origin "+refs/heads/$branche:refs/remotes/origin/$branche" 2>/dev/null
-          lgpact diff --base "$LGA_BASE" "$LGA_PATH" "${options[@]}" $LGA_ARGS
+          lgpact diff --base "$LGA_BASE" --gate "${LGA_GATE:-new}" "$LGA_PATH" "${options[@]}" $LGA_ARGS
         else
           lgpact check "$LGA_PATH" "${options[@]}" $LGA_ARGS
         fi
@@ -88,5 +92,5 @@ runs:
       if: inputs.fail-on-gate == 'true' && steps.lgpact.outputs.porte == 'fermee'
       shell: bash
       run: |
-        echo "::error title=lgpact::Gate closed: at least one blocking finding (see the job summary)."
+        echo "::error title=lgpact::Gate closed: at least one blocking finding counted by the gate (see the job summary)."
         exit 1

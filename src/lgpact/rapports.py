@@ -30,10 +30,61 @@ class Resultat:
     limites: list[str] = field(default_factory=list)
     fichier_defaut: str = ""
     contrat: bool = False  # la configuration porte un contrat
+    # Ce qui ferme la porte d'une comparaison : « nouveaux » (les bloquants que le changement
+    # introduit) ou « tous ». Un audit (`check`) ferme toujours pour tous.
+    porte: str = "tous"
+
+    @property
+    def sur_nouveaux(self) -> bool:
+        return self.mode == "comparaison" and self.porte == "nouveaux"
 
     @property
     def fermee(self) -> bool:
+        if self.sur_nouveaux:
+            return porte_fermee(self.nouveaux)
         return porte_fermee(self.constats)
+
+    @property
+    def nouveaux(self) -> list[Constat]:
+        """Les constats que la porte d'une comparaison regarde : tout sauf l'hérité de la base."""
+        return [c for c in self.constats if c.origine != "herite"]
+
+    @property
+    def herites(self) -> list[Constat]:
+        return [c for c in self.constats if c.origine == "herite"]
+
+    def compte_de(self, constats: list[Constat]) -> dict[str, int]:
+        return {
+            "bloquants": sum(1 for c in constats if c.bloque),
+            "avertissements": sum(1 for c in constats if c.gravite == AVERTISSEMENT and not c.derogation),
+            "derogations": sum(1 for c in constats if c.derogation),
+        }
+
+    def herites_par_regle(self) -> list[tuple[str, dict[str, int]]]:
+        """Les constats hérités, résumés par règle : [(code, {bloquants, avertissements, derogations})]."""
+        par_code: dict[str, list[Constat]] = {}
+        for c in self.herites:
+            par_code.setdefault(c.code, []).append(c)
+        return [(code, self.compte_de(groupe)) for code, groupe in sorted(par_code.items())]
+
+    def bilan(self) -> str:
+        """La phrase qui suit « Porte ouverte : » ou « Porte fermée : »."""
+        n = self.compte()
+        if self.mode != "comparaison":
+            bloquants = f"{n['bloquants']} constat(s) bloquant(s)" if self.fermee else "0 constat bloquant"
+            return f"{bloquants}, {n['avertissements']} avertissement(s), {n['derogations']} dérogation(s)."
+        neufs, vieux = self.compte_de(self.nouveaux), self.compte_de(self.herites)
+        dette = (
+            f"{vieux['bloquants']} bloquant(s), {vieux['avertissements']} avertissement(s), "
+            f"{vieux['derogations']} dérogation(s)"
+        )
+        nouveaux = (
+            f"{neufs['bloquants']} constat(s) bloquant(s) nouveau(x), {neufs['avertissements']} "
+            f"avertissement(s) nouveau(x), {neufs['derogations']} dérogation(s) nouvelle(s)"
+        )
+        if self.sur_nouveaux:
+            return f"{nouveaux} ; hérités de {self.base} (ne ferment pas cette porte) : {dette}."
+        return f"{nouveaux} ; hérités de {self.base} (comptés, --gate all) : {dette}."
 
     def compte(self) -> dict[str, int]:
         return {
@@ -66,6 +117,7 @@ def terminal(r: Resultat) -> str:
     from io import StringIO
 
     from rich.console import Console
+    from rich.markup import escape
     from rich.table import Table
 
     tampon = StringIO()
@@ -78,6 +130,7 @@ def terminal(r: Resultat) -> str:
     console.print(
         f"{len(r.projet.graphes)} graphe(s) lu(s) dans {len(r.projet.fichiers_python)} fichier(s) Python\n"
     )
+    comparaison = r.mode == "comparaison"
     familles: dict[str, Counter] = defaultdict(Counter)
     for c in r.constats:
         cle = "derogation" if c.derogation else c.gravite
@@ -94,9 +147,11 @@ def terminal(r: Resultat) -> str:
                 famille, str(compte[BLOQUANT]), str(compte[AVERTISSEMENT]), str(compte["derogation"])
             )
     if r.constats:
+        if comparaison:
+            console.print("Tous les constats de la révision comparée, nouveaux et hérités :")
         console.print(table)
         console.print()
-    for c in r.constats:
+    for c in r.nouveaux if comparaison else r.constats:
         if c.derogation:
             etiquette = "[dim]DÉROGATION[/]"
         elif c.gravite == BLOQUANT:
@@ -110,22 +165,28 @@ def terminal(r: Resultat) -> str:
             console.print(f"  Dérogation : {c.derogation.justification}", markup=False)
         else:
             console.print(f"  Correction : {c.correction}", markup=False)
+    if comparaison and r.herites:
+        console.print(
+            f"\n[bold]Hérités de {r.base}[/] : {len(r.herites)} constat(s) déjà présent(s) dans la révision de "
+            "référence, résumés par règle (détail : `lgpact check`)",
+            soft_wrap=True,
+        )
+        for code, n in r.herites_par_regle():
+            parties = [
+                f"{n[cle]} {nom}"
+                for cle, nom in (
+                    ("bloquants", "bloquant(s)"),
+                    ("avertissements", "avertissement(s)"),
+                    ("derogations", "dérogation(s)"),
+                )
+                if n[cle]
+            ]
+            console.print(f"  HÉRITÉ {code} {PAR_CODE[code].titre} : {', '.join(parties)}", markup=False)
     for limite in r.limites:
         console.print(f"[dim]Limite : {limite}[/]")
-    n = r.compte()
     reserve = f" [bold yellow]Attention[/] : {r.reserve()}." if r.reserve() else ""
-    if r.fermee:
-        console.print(
-            f"\n[bold red]Porte fermée[/] : {n['bloquants']} constat(s) bloquant(s), "
-            f"{n['avertissements']} avertissement(s), {n['derogations']} dérogation(s).{reserve}",
-            soft_wrap=True,
-        )
-    else:
-        console.print(
-            f"\n[bold green]Porte ouverte[/] : 0 constat bloquant, {n['avertissements']} avertissement(s), "
-            f"{n['derogations']} dérogation(s).{reserve}",
-            soft_wrap=True,
-        )
+    etat = "[bold red]Porte fermée[/]" if r.fermee else "[bold green]Porte ouverte[/]"
+    console.print(f"\n{etat} : {escape(r.bilan())}{reserve}", soft_wrap=True)
     return tampon.getvalue()
 
 
@@ -193,8 +254,8 @@ def mermaid(g: Graphe, constats: list[Constat]) -> str:
 
 
 def markdown(r: Resultat) -> str:
-    n = r.compte()
     porte = "**fermée**" if r.fermee else "**ouverte**"
+    comparaison = r.mode == "comparaison"
     sortie = [
         f"# Rapport lgpact : {r.nom}",
         "",
@@ -204,8 +265,7 @@ def markdown(r: Resultat) -> str:
         f"| Révision | `{r.revision}`" + (f" comparée à `{r.base}`" if r.base else "") + " |",
         f"| Date | {r.date} |",
         f"| Type | {'comparaison de deux versions' if r.mode == 'comparaison' else 'audit'} |",
-        f"| Porte | {porte} : {n['bloquants']} bloquant(s), {n['avertissements']} avertissement(s), "
-        f"{n['derogations']} dérogation(s)" + (f" · {r.reserve()}" if r.reserve() else "") + " |",
+        f"| Porte | {porte} : {r.bilan().rstrip('.')}" + (f" · {r.reserve()}" if r.reserve() else "") + " |",
         f"| Outil | lgpact {__version__}, règles déterministes, code lu sans être exécuté |",
         "",
         "## En bref",
@@ -214,6 +274,8 @@ def markdown(r: Resultat) -> str:
     familles: dict[str, Counter] = defaultdict(Counter)
     for c in r.constats:
         familles[PAR_CODE[c.code].famille]["derogation" if c.derogation else c.gravite] += 1
+    if comparaison:
+        sortie += ["Tous les constats de la révision comparée, nouveaux et hérités :", ""]
     sortie += ["| Famille | Bloquants | Avertissements | Dérogations |", "|---|---:|---:|---:|"]
     for famille in FAMILLES.values():
         if famille in {"configuration", "contrat"} and not familles.get(famille):
@@ -229,13 +291,28 @@ def markdown(r: Resultat) -> str:
     # ------------------------------------------------------------ équipe technique
     sortie += ["## Pour l'équipe technique", ""]
     actifs = [c for c in r.constats if not c.derogation]
-    if not actifs:
-        sortie += ["Aucun constat.", ""]
+    # Dans une comparaison, le détail va aux constats que le changement introduit ; l'hérité est résumé.
+    detailles = [c for c in actifs if c.origine != "herite"] if comparaison else actifs
+    if comparaison:
+        sortie += [
+            f"Chaque constat est comparé à la révision de référence `{r.base}` : **nouveau** s'il "
+            "n'y existait pas (ou n'y bloquait pas), **hérité** s'il y était déjà, au même endroit "
+            "(règle, fichier, nœud, clé ou appel ; le numéro de ligne ne compte pas). "
+            + (
+                "La porte ne se ferme que pour un constat bloquant nouveau."
+                if r.sur_nouveaux
+                else "Avec `--gate all`, tout constat bloquant ferme la porte, hérité ou non."
+            ),
+            "",
+        ]
+    if not detailles:
+        sortie += ["Aucun constat nouveau." if comparaison else "Aucun constat.", ""]
+    nouveaux = " nouveaux" if comparaison else ""
     for gravite, titre in ((BLOQUANT, "Bloquants"), (AVERTISSEMENT, "Avertissements")):
-        groupe = [c for c in actifs if c.gravite == gravite]
+        groupe = [c for c in detailles if c.gravite == gravite]
         if not groupe:
             continue
-        sortie += [f"### {titre} ({len(groupe)})", ""]
+        sortie += [f"### {titre}{nouveaux} ({len(groupe)})", ""]
         for c in groupe:
             regle = PAR_CODE[c.code]
             sortie += [
@@ -247,6 +324,21 @@ def markdown(r: Resultat) -> str:
                 f"- **Correction** : {c.correction}",
                 "",
             ]
+    if comparaison and r.herites:
+        sortie += [
+            f"### Hérités de `{r.base}` ({len(r.herites)})",
+            "",
+            "Déjà présents dans la révision de référence, résumés par règle. `lgpact check` en donne le détail.",
+            "",
+            "| Règle | Titre | Bloquants | Avertissements | Dérogations |",
+            "|---|---|---:|---:|---:|",
+        ]
+        for code, n in r.herites_par_regle():
+            sortie.append(
+                f"| {code} | {PAR_CODE[code].titre} | {n['bloquants']} | {n['avertissements']} | "
+                f"{n['derogations']} |"
+            )
+        sortie.append("")
     derogees = [c for c in r.constats if c.derogation]
     if derogees:
         sortie += [
@@ -266,7 +358,7 @@ def markdown(r: Resultat) -> str:
 
     # ------------------------------------------------------------ migration
     a_migrer = sorted({c.code for c in actifs if c.code in {"LGA101", "LGA102"}})
-    if r.mode == "comparaison" and a_migrer:
+    if comparaison and a_migrer:
         commande = f"lgpact migrate --base {r.base}" + (f" --head {r.tete}" if r.tete else "")
         sortie += [
             "## Migration proposée",
@@ -285,13 +377,30 @@ def markdown(r: Resultat) -> str:
         "",
     ]
     bloquants = [c for c in actifs if c.gravite == BLOQUANT]
-    sortie += ["### Ce qui bloque la mise en production", ""]
+    if r.sur_nouveaux:
+        dette = [c for c in bloquants if c.origine == "herite"]
+        bloquants = [c for c in bloquants if c.origine != "herite"]
+        sortie += ["### Ce que ce changement introduit et qui bloque", ""]
+    else:
+        dette = []
+        sortie += ["### Ce qui bloque la mise en production", ""]
     if bloquants:
         for code, nombre in Counter(c.code for c in bloquants).items():
             sortie.append(f"- {PAR_CODE[code].pour_po} ({code}, {nombre} endroit(s))")
     else:
         sortie.append("- Rien : aucune règle bloquante n'est enfreinte.")
     sortie.append("")
+    if dette:
+        sortie += [
+            "### Ce qui bloquait déjà avant ce changement",
+            "",
+            "Ces points existaient dans la version de référence. Ils ne ferment pas la porte de ce "
+            "changement, mais ils bloquent toujours la mise en production (`lgpact check`).",
+            "",
+        ]
+        for code, nombre in Counter(c.code for c in dette).items():
+            sortie.append(f"- {PAR_CODE[code].pour_po} ({code}, {nombre} endroit(s))")
+        sortie.append("")
     rgpd = [c for c in actifs if c.code.startswith("LGA3")]
     sortie += ["### Données personnelles (RGPD)", ""]
     if rgpd:
@@ -392,6 +501,7 @@ def constat_json(c: Constat) -> dict:
         "famille": PAR_CODE[c.code].famille,
         "gravite": c.gravite,
         "bloque": c.bloque,
+        "origine": c.origine or None,  # `lgpact diff` : « nouveau » ou « herite » ; null dans un audit
         "message": c.message,
         "endroit": {
             "fichier": e.fichier,
@@ -455,7 +565,17 @@ def json_(r: Resultat) -> str:
         "base": r.base or None,
         "date": r.date,
         "porte": "fermee" if r.fermee else "ouverte",
-        "resume": {**r.compte(), "non_audites": r.non_audites},
+        # Ce qui ferme la porte : « nouveaux » (défaut de `lgpact diff`) ou « tous » (`check`, `--gate all`).
+        "porte_sur": "nouveaux" if r.sur_nouveaux else "tous",
+        "resume": {
+            **r.compte(),
+            "non_audites": r.non_audites,
+            **(
+                {"nouveaux": r.compte_de(r.nouveaux), "herites": r.compte_de(r.herites)}
+                if r.mode == "comparaison"
+                else {}
+            ),
+        },
         "constats": [constat_json(c) for c in r.constats],
         "graphes": [graphe_json(g) for g in r.projet.graphes],
         "limites": r.limites,
@@ -498,6 +618,8 @@ def sarif(r: Resultat) -> str:
                     }
                 }
             ]
+        if c.origine:
+            resultat["baselineState"] = "unchanged" if c.origine == "herite" else "new"
         if c.derogation:
             resultat["suppressions"] = [{"kind": "external", "justification": c.derogation.justification}]
         resultats.append(resultat)
