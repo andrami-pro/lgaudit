@@ -12,12 +12,13 @@ import datetime as dt
 from dataclasses import dataclass
 from pathlib import Path
 
+from lgpact.catalogue import BLOQUANT
 from lgpact.comparaison import apparier, comparer, membres
 from lgpact.config import Configuration
 from lgpact.contrat import chaine
 from lgpact.langue import t
 from lgpact.modele import END, Cle, Etat, Graphe, Projet
-from lgpact.regles import Constat
+from lgpact.regles import Constat, fichiers_illisibles
 
 DUREE_PAR_DEFAUT = 30
 METHODES_ARETES = ("add_edge", "add_conditional_edges")
@@ -267,6 +268,21 @@ class Migration:
             ),
             "",
         ]
+        non_verifies = [c for c in fichiers_illisibles(self.tete) if c.gravite == BLOQUANT]
+        non_verifies += [c for c in constats if c.code == "LGA003"]
+        if non_verifies:
+            s += [t("## Non vérifié (LGA003)", "## Not checked (LGA003)"), ""]
+            s += [f"- {c.endroit.texte()} · {c.message}" for c in non_verifies]
+            s += [""]
+            if not concernes:
+                s += [
+                    t(
+                        "Aucune migration proposée : lgpact n'a pas pu lire tout ce qu'il fallait comparer.",
+                        "No migration proposed: lgpact could not read everything it had to compare.",
+                    ),
+                    "",
+                ]
+                return "\n".join(s)
         if not concernes:
             s += [
                 t(

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import hashlib
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 from lgpact import heuristiques as h
@@ -19,16 +21,18 @@ from lgpact.extraction import (
     est_test,
     extraire_graphes,
     indexer,
+    nom_module,
     texte,
 )
 from lgpact.langue import t
-from lgpact.modele import Endroit, Fonction, Outil, Projet
+from lgpact.modele import Endroit, Fonction, Illisible, Outil, Projet
 from lgpact.outils import definitions
 from lgpact.provenance import ETAT_ENTIER, parametre_etat, provenance_etat
 
 TEXTES = {".py", ".toml", ".yaml", ".yml", ".json", ".cfg", ".ini", ".sql", ".txt", ".sh"}
 NOMS_TEXTES = {"Dockerfile", "Makefile", "Procfile", "Jenkinsfile", "justfile"}
 TAILLE_MAX = 1_000_000
+TAILLE_MAX_PYTHON = 10_000_000  # un module écrit à la main peut dépasser 1 Mo
 
 PURGE = re.compile(
     r"delete_thread|adelete_thread|\bprune\b|\bpurge|purger|r[ée]tention|\bretention\b|\bttl\b|time_to_live|"
@@ -85,6 +89,7 @@ DEPENDANCES = ("pyproject.toml", "uv.lock", "poetry.lock", "Pipfile.lock", "pdm.
 # Ce que lgpact ne modélise pas : l'API fonctionnelle et les agents préfabriqués (LGA003).
 PAQUETS_AGENTS = re.compile(r"^(langgraph|langchain|deepagents)(\b|_)")
 DECORATEURS_FONCTIONNELS = {"entrypoint", "task"}
+IMPORT_AGENTS = re.compile(r"^\s*(?:from|import)\s+(?:langgraph|langchain|deepagents)(?:\b|_)", re.MULTILINE)
 AGENTS_PREFABRIQUES = {"create_agent", "create_react_agent", "create_deep_agent"}
 
 
@@ -126,11 +131,53 @@ def lister(racine: Path, motifs: list[str]) -> list[str]:
 def lire(racine: Path, relatif: str) -> str | None:
     chemin = racine / relatif
     try:
-        if chemin.stat().st_size > TAILLE_MAX:
+        if chemin.stat().st_size > (TAILLE_MAX_PYTHON if relatif.endswith(".py") else TAILLE_MAX):
             return None
         return chemin.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
+
+
+def illisible(racine: Path, relatif: str, erreur: Exception | None = None) -> Illisible:
+    """Décrit un fichier Python non lu : syntaxe refusée, trop gros ou inaccessible."""
+    try:
+        contenu = (racine / relatif).read_bytes()
+    except OSError:
+        contenu = b""
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    if erreur is not None:
+        ligne = getattr(erreur, "lineno", None)
+        detail = getattr(erreur, "msg", None) or str(erreur)
+        raison = t(
+            f"Python {version} ne peut pas l'analyser ({f'ligne {ligne} : ' if ligne else ''}{detail})",
+            f"Python {version} cannot parse it ({f'line {ligne}: ' if ligne else ''}{detail})",
+        )
+    elif contenu:
+        raison = t(
+            f"il dépasse {TAILLE_MAX_PYTHON // 1_000_000} Mo",
+            f"it is larger than {TAILLE_MAX_PYTHON // 1_000_000} MB",
+        )
+    else:
+        raison = t("il est inaccessible", "it cannot be opened")
+    return Illisible(
+        relatif,
+        raison,
+        empreinte=hashlib.sha256(contenu).hexdigest()[:16],
+        syntaxe=erreur is not None,
+        critique=bool(IMPORT_AGENTS.search(contenu.decode("utf-8", "replace"))),
+    )
+
+
+def importes_par_un_graphe(modules: list) -> set[str]:
+    """Les modules qu'importe directement un fichier où un graphe est construit."""
+    noms: set[str] = set()
+    for module in modules:
+        if "StateGraph" not in module.source or est_test(module.chemin):
+            continue
+        noms |= set(module.modules_importes.values())
+        for source, original in module.imports.values():
+            noms |= {source, f"{source}.{original}" if source else original}
+    return noms - {""}
 
 
 def lire_projet(racine: Path, config: Configuration) -> Projet:
@@ -150,6 +197,8 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
             contenu = lire(racine, relatif)
             if contenu is not None:
                 textes[relatif] = contenu
+            elif suffixe == ".py" and not est_test(relatif):
+                projet.illisibles.append(illisible(racine, relatif))
 
     # ---------------------------------------------------------------- graphes
     modules = []
@@ -160,12 +209,12 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
         try:
             modules.append(indexer(relatif, contenu))
         except (SyntaxError, ValueError) as erreur:
-            projet.erreurs_lecture.append(
-                t(
-                    f"{relatif} : illisible ({erreur.__class__.__name__})",
-                    f"{relatif}: unreadable ({erreur.__class__.__name__})",
-                )
-            )
+            if not est_test(relatif):
+                projet.illisibles.append(illisible(racine, relatif, erreur))
+    importes = importes_par_un_graphe(modules)
+    for fichier in projet.illisibles:
+        nom = nom_module(fichier.chemin)
+        fichier.critique = fichier.critique or any(nom == i or nom.endswith(f".{i}") for i in importes)
     index = Index(modules, config.contrat)
     for module in modules:
         if est_test(module.chemin):
@@ -422,6 +471,8 @@ def _purges_observees(modules: list, textes: dict[str, str], projet: Projet) -> 
 def _reference(modules: list, nom: str) -> str:
     """Où le projet cite la fonction `nom` (appel, tâche planifiée…), hors de son propre corps."""
     for module in modules:
+        if nom not in module.source:
+            continue
         propres: set[int] = set()
         for f in ast.walk(module.arbre):
             if isinstance(f, ast.FunctionDef | ast.AsyncFunctionDef) and f.name == nom:

@@ -1,6 +1,6 @@
 """Interface en ligne de commande : lgpact check | diff | contract | migrate | rules | explain.
 
-Code de sortie : 0 porte ouverte, 1 porte fermée, 2 erreur d'usage.
+Code de sortie : 0 porte ouverte, 1 porte fermée, 2 erreur d'usage, 3 arrêt avant le verdict.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import datetime as dt
 import os
 import sys
 import textwrap
+import traceback
 from pathlib import Path
 
 from lgpact import __version__
@@ -21,7 +22,7 @@ from lgpact.modele import Projet
 from lgpact.rapports import FORMATS, Resultat
 from lgpact.regles import Constat, auditer, finaliser
 
-SORTIE_OUVERTE, SORTIE_FERMEE, SORTIE_USAGE = 0, 1, 2
+SORTIE_OUVERTE, SORTIE_FERMEE, SORTIE_USAGE, SORTIE_PANNE = 0, 1, 2, 3
 
 
 class ErreurUsage(Exception):
@@ -615,6 +616,18 @@ def main(argv: list[str] | None = None) -> int:
     except ErreurUsage as erreur:
         print(t(f"lgpact : {erreur}", f"lgpact: {erreur}"), file=sys.stderr)
         return SORTIE_USAGE
+    except Exception as erreur:  # une panne n'est pas une porte fermée : 1 voudrait dire « constat bloquant »
+        traceback.print_exc()
+        print(
+            t(
+                f"lgpact : arrêt avant la fin ({erreur.__class__.__name__}), aucun verdict. Ni porte ouverte, "
+                "ni porte fermée.",
+                f"lgpact: stopped before finishing ({erreur.__class__.__name__}), no verdict. The gate is "
+                "neither open nor closed.",
+            ),
+            file=sys.stderr,
+        )
+        return SORTIE_PANNE
 
 
 if __name__ == "__main__":

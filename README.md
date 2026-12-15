@@ -114,7 +114,7 @@ The Action compares the PR with its base branch, writes the Markdown report to t
 
 <p align="center"><img src="docs/img/fonctionnement.en.svg" alt="Repository and base revision, static AST reading, graph model and contract, 30 deterministic rules in 8 families, gate with exit 0 or 1, reports" width="860"></p>
 
-Nothing in your project is run. lgpact parses the Python files, rebuilds each `StateGraph` (nodes, edges, state keys, reducers, interrupts, checkpointer), reads the base revision with `git archive` for `diff`, applies the rules and returns an exit code CI can act on. No model takes part in the gate: the same code gives the same result ([ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md)).
+Nothing in your project is run. lgpact parses the Python files, rebuilds each `StateGraph` (nodes, edges, state keys, reducers, interrupts, checkpointer), reads the base revision with `git archive` for `diff`, applies the rules and returns an exit code CI can act on (0 gate open, 1 gate closed, 2 usage error, 3 stopped with no verdict). No model takes part in the gate: the same code gives the same result ([ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md)).
 
 Reports: `terminal`, `markdown` (a technical part, a part for the product owner and DPO, and a Mermaid diagram of each graph with the affected nodes highlighted), `json` (stable schema) and `sarif`.
 
@@ -123,14 +123,14 @@ Reports: `terminal`, `markdown` (a technical part, a part for the product owner 
 
 | Family | Rules | Blocking by default |
 |---|---|---|
-| Compatibility (`diff`) | LGA101 node removed or renamed · LGA102 state key removed or renamed · LGA103 type narrowed or key became required · LGA104 reducer changed · LGA105 edge removed towards an interrupting node | 101, 103, 104 |
+| Compatibility (`diff`) | LGA101 node removed or renamed · LGA102 state key removed or renamed · LGA103 type narrowed or key became required · LGA104 reducer changed · LGA105 edge removed towards an interrupting node | 101, 103, 104 · 102 for a rename |
 | Replay | LGA201 side effect before `interrupt()` (or in the same loop) · LGA202 interrupt without checkpointer · LGA203 side effect without idempotency key · LGA204 sensitive side effect without human approval upstream | 201, 202 |
 | Personal data | LGA301 personal data persisted without purge · LGA302 persistent checkpointer without retention · LGA303 traces without masking · LGA304 raw results in logs · LGA305 personal data passed to `interrupt()` with tracing on | 301, 302 |
 | Graph hygiene | LGA401 cycle without guard · LGA402 unreachable node · LGA403 no path to END · LGA404 conditional edge without `path_map` · LGA405 cycle without `recursion_limit` | none |
 | Dependencies | LGA501 `langchain*`/`langgraph*` version with a known advisory | critical only |
 | Presence | LGA601 no eval set · LGA602 evals not in CI · LGA603 no telemetry · LGA604 hard-coded model class · LGA605 contract effect without an eval | none |
 | Contract | LGA701 side effect not declared in the contract · LGA702 declared effect not found in the code | none |
-| Configuration | LGA001 waiver without justification · LGA002 waiver that matches nothing · LGA003 part of the project not audited | 001 |
+| Configuration | LGA001 waiver without justification · LGA002 waiver that matches nothing · LGA003 part of the project not audited | 001 · 003 when an agent file or a compared graph could not be read |
 
 Every rule, with its explanation and fix: [docs/rules.md](docs/rules.md), or `lgpact explain LGA201`.
 
@@ -228,7 +228,7 @@ lgpact is most useful for teams running `StateGraph` agents with `interrupt()` a
 - **It does not see inside** `create_agent` / `create_react_agent` (and their middleware) or the functional API (`@entrypoint`, `@task`). It says so with LGA003 instead of reporting a false green.
 - **Side effects are recognised by name** (HTTP, email, queries, payments, writes, in English and French). Calls it does not know are missed; the contract lets you declare them.
 - **`check` on a project for the first time is noisy**: expect a few dozen warnings, mostly reminders. In CI, use `diff`: only new findings close the gate.
-- Static analysis: graphs assembled from runtime data can be incomplete. What cannot be resolved is marked unknown and never produces a blocking finding. `--import` (opt-in, runs your code) can fill the gaps.
+- Static analysis: graphs assembled from runtime data can be incomplete. No defect is guessed from what cannot be resolved: LGA003 reports it, and closes the gate when an agent file could not be read or when `diff` can no longer find the base's nodes. `--import` (opt-in, runs your code) can fill the gaps.
 
 ## Development
 

@@ -11,7 +11,7 @@ from lgpact import heuristiques as h
 from lgpact.catalogue import AVERTISSEMENT, BLOQUANT, PAR_CODE
 from lgpact.config import Configuration, Contrat, Derogation, EffetDeclare, sans_arguments
 from lgpact.langue import t
-from lgpact.modele import END, INCONNU, START, EffetDeBord, Endroit, ExecutionOutil, Graphe, Projet
+from lgpact.modele import END, INCONNU, START, EffetDeBord, Endroit, ExecutionOutil, Graphe, Illisible, Projet
 from lgpact.provenance import ETAT_ENTIER
 
 
@@ -1358,10 +1358,83 @@ def _verifier_outil(
 # --------------------------------------------------------------------------- non audité
 
 
+ILLISIBLES_DETAILLES = 5  # au-delà, la cause est commune (version de Python) : un seul constat
+
+
+def fichiers_illisibles(projet: Projet) -> list[Constat]:
+    """Les fichiers Python non lus : bloquant pour ceux de l'agent, avertissement pour les autres."""
+    # La syntaxe d'abord : c'est la cause que le constat commun doit citer.
+    critiques = sorted((f for f in projet.illisibles if f.critique), key=lambda f: not f.syntaxe)
+    autres = [f for f in projet.illisibles if not f.critique]
+    groupes = [[f] for f in critiques] if len(critiques) <= ILLISIBLES_DETAILLES else [critiques]
+    return [constat_illisibles(g) for g in [*groupes, autres] if g]
+
+
+def constat_illisibles(fichiers: list[Illisible]) -> Constat:
+    premier, n = fichiers[0], len(fichiers)
+    noms = ", ".join(f.chemin for f in fichiers[:3]) + ("…" if n > 3 else "")
+    if not premier.critique:
+        message = t(
+            f"{n} fichier(s) Python non lu(s), sans lien direct avec un graphe : {noms}. "
+            f"Premier cas : {premier.raison}.",
+            f"{n} Python file(s) not read, with no direct link to a graph: {noms}. "
+            f"First case: {premier.raison}.",
+        )
+    elif n == 1:
+        message = t(
+            f"Fichier de l'agent non lu : {premier.raison}. Aucune règle ne s'y applique.",
+            f"Agent file not read: {premier.raison}. No rule applies to it.",
+        )
+    else:
+        message = t(
+            f"{n} fichiers de l'agent non lus : {noms}. Aucune règle ne s'y applique. "
+            f"Premier cas : {premier.raison}.",
+            f"{n} agent files not read: {noms}. No rule applies to them. First case: {premier.raison}.",
+        )
+    c = constat(
+        "LGA003",
+        message,
+        Endroit(premier.chemin),
+        empreinte=",".join(sorted(f.empreinte for f in fichiers)),
+        fichiers=[f.chemin for f in fichiers],
+    )
+    if premier.critique:
+        c.gravite = BLOQUANT
+    c.correction = (
+        t(
+            "Corriger le fichier ou, s'il utilise une syntaxe plus récente, lancer lgpact avec la version de "
+            "Python du projet (`uvx --python X.Y`, entrée `python-version` de l'Action). Un fichier qui n'a "
+            "pas à être audité s'exclut avec `exclure`.",
+            "Fix the file or, if it uses newer syntax, run lgpact with the project's Python version "
+            "(`uvx --python X.Y`, the Action's `python-version` input). Exclude a file that should not be "
+            "audited with `exclure`.",
+        )
+        if premier.syntaxe
+        else t(
+            "Découper le fichier ou le rendre lisible, ou l'exclure avec `exclure` s'il n'a pas à être audité.",
+            "Split the file or make it readable, or exclude it with `exclure` if it should not be audited.",
+        )
+    )
+    return c
+
+
 def regles_non_audite(projet: Projet) -> list[Constat]:
     """LGA003 : ce que lgpact n'a pas lu ne doit jamais passer pour un vert."""
     constats = [constat("LGA003", message, endroit) for endroit, message in projet.non_modelises]
+    constats += fichiers_illisibles(projet)
     for g in projet.graphes:
+        if g.noeuds and g.inconnu:
+            constats.append(
+                constat(
+                    "LGA003",
+                    t(
+                        f"Graphe lu en partie : des nœuds ou des arêtes de « {g.nom} » n'ont pas pu être résolus.",
+                        f"Graph read in part: some nodes or edges of “{g.nom}” could not be resolved.",
+                    ),
+                    Endroit(g.fichier, g.ligne, graphe=g.nom),
+                    valeur="graphe partiel",
+                )
+            )
         if not g.noeuds:
             constats.append(
                 constat(

@@ -68,6 +68,9 @@ class Module:
         return ast.get_source_segment(self.source, noeud) or ""
 
 
+VARIABLE_DE_BOUCLE = object()  # une variable de boucle dont les valeurs n'ont pas pu être lues
+
+
 def est_test(relatif: str) -> bool:
     parties = relatif.split("/")
     nom = parties[-1]
@@ -165,6 +168,7 @@ class Index:
         self.contrat = contrat  # les effets déclarés par l'équipe, s'il y en a
         self.par_nom = {m.nom: m for m in modules}
         self._appels: dict[str, list[tuple[Portee, ast.Call]]] = {}
+        self._modules_de: dict[str, Module | None] = {}
         self._outils: list | None = None  # les outils du projet, lus une fois (lgpact.outils)
 
     def appels(self, module: Module) -> list[tuple[Portee, ast.Call]]:
@@ -182,14 +186,20 @@ class Index:
     def module_de(self, nom_pointe: str) -> Module | None:
         if nom_pointe in self.par_nom:
             return self.par_nom[nom_pointe]
-        candidats = [
-            m for m in self.modules if m.nom.endswith("." + nom_pointe) or nom_pointe.endswith("." + m.nom)
-        ]
-        return candidats[0] if len(candidats) == 1 else None
+        if nom_pointe not in self._modules_de:
+            candidats = [
+                m
+                for m in self.modules
+                if m.nom.endswith("." + nom_pointe) or nom_pointe.endswith("." + m.nom)
+            ]
+            self._modules_de[nom_pointe] = candidats[0] if len(candidats) == 1 else None
+        return self._modules_de[nom_pointe]
 
-    def importe(self, module: Module, nom: str) -> tuple[Module, str] | None:
+    def importe(
+        self, module: Module, nom: str, vus: frozenset[tuple[str, str]] = frozenset()
+    ) -> tuple[Module, str] | None:
         """Suit un `from x import nom` vers le module du projet qui définit `nom`."""
-        if nom not in module.imports:
+        if nom not in module.imports or (module.chemin, nom) in vus:  # réexportation circulaire
             return None
         source, original = module.imports[nom]
         cible = self.module_de(source)
@@ -197,7 +207,7 @@ class Index:
             sous = self.module_de(f"{source}.{original}") if source else None
             return (sous, "") if sous else None
         if original in cible.imports and original not in cible.fonctions and original not in cible.classes:
-            return self.importe(cible, original)
+            return self.importe(cible, original, vus | {(module.chemin, nom)})
         return cible, original
 
     def fonction(self, module: Module, nom: str) -> tuple[Module, ast.AST] | None:
@@ -473,7 +483,8 @@ def _extraire_portee(portee: Portee, index: Index) -> list[Graphe]:
                     for v in valeurs:
                         executer_corps(instr.body, {**env, instr.target.id: v})
                 else:
-                    executer_corps(instr.body, env)
+                    variables = {n.id for n in ast.walk(instr.target) if isinstance(n, ast.Name)}
+                    executer_corps(instr.body, {**env, **dict.fromkeys(variables, VARIABLE_DE_BOUCLE)})
                 executer_corps(instr.orelse, env)
             else:
                 for champ in ("body", "orelse", "finalbody"):
@@ -511,18 +522,25 @@ def ajouter_noeud(
         elif kw.arg == "action":
             action = kw.value
     nom: object = None
+    suppose = False
     if args:
         premier = constante(args[0], connues)
         if isinstance(premier, str):
             nom = premier
             action = action if action is not None else (args[1] if len(args) > 1 else None)
         else:
-            action = args[0]
             nom = nom_de_fonction(args[0])
+            suppose = premier is VARIABLE_DE_BOUCLE
+            if action is None and len(args) == 1:
+                action = args[0]
+            else:  # le premier argument est le nom du nœud, et sa valeur n'est pas connue
+                action = action if action is not None else args[1]
+                g.inconnu = True
+            g.inconnu = g.inconnu or suppose
     if not isinstance(nom, str):
         g.inconnu = True
         return
-    noeud = Noeud(nom=nom, fichier=portee.module.chemin, ligne=appel.lineno)
+    noeud = Noeud(nom=nom, fichier=portee.module.chemin, ligne=appel.lineno, nom_suppose=suppose)
     for kw in appel.keywords:
         if kw.arg == "destinations":
             dest = destinations_declarees(kw.value, connues)

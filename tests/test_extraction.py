@@ -175,4 +175,4 @@ def test_fichiers_de_test_ignores(projet):
 
 def test_fichier_illisible_note_sans_planter(projet):
     p, _ = projet({"casse.py": "def (:\n"})
-    assert p.erreurs_lecture and "casse.py" in p.erreurs_lecture[0]
+    assert [f.chemin for f in p.illisibles] == ["casse.py"] and not p.illisibles[0].critique
