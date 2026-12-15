@@ -1,8 +1,10 @@
-"""Le catalogue des règles : code stable, famille, gravité par défaut et textes en français."""
+"""Le catalogue des règles : code stable, famille, gravité par défaut et textes (français ici, anglais dans catalogue_en)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from lgpact.langue import langue
 
 BLOQUANT = "bloquant"
 AVERTISSEMENT = "avertissement"
@@ -19,20 +21,64 @@ FAMILLES = {
 }
 
 
+FAMILLES_EN = {
+    "0": "configuration",
+    "1": "compatibility",
+    "2": "replay",
+    "3": "personal data",
+    "4": "graph hygiene",
+    "5": "dependencies",
+    "6": "presence",
+    "7": "contract",
+}
+
+
+def familles() -> dict[str, str]:
+    """Les familles dans la langue active (les clés sont le chiffre du code)."""
+    return FAMILLES_EN if langue() == "en" else FAMILLES
+
+
 @dataclass(frozen=True)
 class Regle:
     code: str
-    titre: str
+    titre_fr: str
     gravite: str
-    courte: str
-    longue: str
-    correction: str
-    pour_po: str
+    courte_fr: str
+    longue_fr: str
+    correction_fr: str
+    pour_po_fr: str
     comparaison: bool = False  # ne s'applique que dans `lgpact diff`
+
+    def _en(self, champ: str, fr: str) -> str:
+        if langue() != "en":
+            return fr
+        from lgpact.catalogue_en import TEXTES
+
+        return TEXTES.get(self.code, {}).get(champ, fr)
+
+    @property
+    def titre(self) -> str:
+        return self._en("titre", self.titre_fr)
+
+    @property
+    def courte(self) -> str:
+        return self._en("courte", self.courte_fr)
+
+    @property
+    def longue(self) -> str:
+        return self._en("longue", self.longue_fr)
+
+    @property
+    def correction(self) -> str:
+        return self._en("correction", self.correction_fr)
+
+    @property
+    def pour_po(self) -> str:
+        return self._en("pour_po", self.pour_po_fr)
 
     @property
     def famille(self) -> str:
-        return FAMILLES[self.code[3]]
+        return familles()[self.code[3]]
 
 
 REGLES: list[Regle] = [
@@ -105,14 +151,16 @@ REGLES: list[Regle] = [
     Regle(
         "LGA102",
         "Clé d'état supprimée ou renommée",
-        BLOQUANT,
+        AVERTISSEMENT,
         "Les points de reprise existants contiennent encore cette clé ; le code ne la connaît plus.",
-        "L'état sauvegardé d'un fil en cours garde l'ancienne clé. Au mieux sa valeur est perdue en silence, au "
-        "pire un nœud qui lit la nouvelle clé échoue sur un fil repris. Un renommage est vu comme une suppression "
-        "suivie d'un ajout.",
+        "Supprimer une clé est compatible pour LangGraph : un fil repris ignore l'ancienne valeur, et le "
+        "graphe continue (documentation « Graph migrations », vérifié avec LangGraph 1.3.3). Le risque est le "
+        "renommage, vu comme une suppression suivie d'un ajout : la valeur des fils en cours reste sous "
+        "l'ancien nom, et un nœud qui lit la nouvelle clé la trouve vide. D'où un avertissement par défaut ; "
+        "passez la règle en `bloquant` dans `[gravites]` si vos nœuds lisent des clés sans valeur par défaut.",
         "Ajouter la nouvelle clé à côté de l'ancienne, lire les deux pendant la transition, puis retirer "
         "l'ancienne quand plus aucun fil ne l'utilise. `lgpact migrate --base REF` écrit la clé à redéclarer.",
-        "Une information mémorisée par les conversations en cours sera perdue ou provoquera des erreurs.",
+        "Si une information a été renommée, les conversations en cours peuvent la perdre.",
         comparaison=True,
     ),
     Regle(

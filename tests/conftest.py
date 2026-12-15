@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import os
+
+# Les tests historiques vérifient les messages français ; les tests anglais choisissent `en` eux-mêmes.
+os.environ["LGPACT_LANG"] = "fr"
+
 import textwrap
 from pathlib import Path
 

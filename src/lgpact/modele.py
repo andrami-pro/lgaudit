@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from lgpact.langue import t
+
 INCONNU = "?"
 START = "__start__"
 END = "__end__"
@@ -26,12 +28,12 @@ class Endroit:
         if self.fichier:
             morceaux.append(f"{self.fichier}:{self.ligne}" if self.ligne else self.fichier)
         if self.graphe:
-            morceaux.append(f"graphe {self.graphe}")
+            morceaux.append(t(f"graphe {self.graphe}", f"graph {self.graphe}"))
         if self.noeud:
-            morceaux.append(f"nœud {self.noeud}")
+            morceaux.append(t(f"nœud {self.noeud}", f"node {self.noeud}"))
         if self.cle:
-            morceaux.append(f"clé {self.cle}")
-        return " · ".join(morceaux) or "projet"
+            morceaux.append(t(f"clé {self.cle}", f"key {self.cle}"))
+        return " · ".join(morceaux) or t("projet", "project")
 
 
 @dataclass

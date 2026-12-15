@@ -10,7 +10,7 @@ Gravité par défaut : *bloquant* ferme la porte, *avertissement* la laisse ouve
 | [LGA002](#lga002) | configuration | avertissement | Dérogation qui ne couvre aucun constat |
 | [LGA003](#lga003) | configuration | avertissement | Partie du projet non auditée |
 | [LGA101](#lga101) | compatibilité | bloquant | Nœud supprimé ou renommé *(comparaison)* |
-| [LGA102](#lga102) | compatibilité | bloquant | Clé d'état supprimée ou renommée *(comparaison)* |
+| [LGA102](#lga102) | compatibilité | avertissement | Clé d'état supprimée ou renommée *(comparaison)* |
 | [LGA103](#lga103) | compatibilité | bloquant | Type de clé rétréci ou clé devenue obligatoire *(comparaison)* |
 | [LGA104](#lga104) | compatibilité | bloquant | Réducteur ajouté, retiré ou changé *(comparaison)* |
 | [LGA105](#lga105) | compatibilité | avertissement | Arête retirée vers un nœud qui interrompt *(comparaison)* |
@@ -87,15 +87,15 @@ Un fil en cours sauvegarde, dans son point de reprise, le nom du prochain nœud 
 
 ## LGA102
 
-**Clé d'état supprimée ou renommée** · famille compatibilité · gravité par défaut : bloquant · seulement dans `lgpact diff`
+**Clé d'état supprimée ou renommée** · famille compatibilité · gravité par défaut : avertissement · seulement dans `lgpact diff`
 
 Les points de reprise existants contiennent encore cette clé ; le code ne la connaît plus.
 
-L'état sauvegardé d'un fil en cours garde l'ancienne clé. Au mieux sa valeur est perdue en silence, au pire un nœud qui lit la nouvelle clé échoue sur un fil repris. Un renommage est vu comme une suppression suivie d'un ajout.
+Supprimer une clé est compatible pour LangGraph : un fil repris ignore l'ancienne valeur, et le graphe continue (documentation « Graph migrations », vérifié avec LangGraph 1.3.3). Le risque est le renommage, vu comme une suppression suivie d'un ajout : la valeur des fils en cours reste sous l'ancien nom, et un nœud qui lit la nouvelle clé la trouve vide. D'où un avertissement par défaut ; passez la règle en `bloquant` dans `[gravites]` si vos nœuds lisent des clés sans valeur par défaut.
 
 **Correction** : Ajouter la nouvelle clé à côté de l'ancienne, lire les deux pendant la transition, puis retirer l'ancienne quand plus aucun fil ne l'utilise. `lgpact migrate --base REF` écrit la clé à redéclarer.
 
-**Pour le PO et le DPO** : Une information mémorisée par les conversations en cours sera perdue ou provoquera des erreurs.
+**Pour le PO et le DPO** : Si une information a été renommée, les conversations en cours peuvent la perdre.
 
 ## LGA103
 

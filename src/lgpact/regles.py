@@ -10,6 +10,7 @@ from pathlib import Path
 from lgpact import heuristiques as h
 from lgpact.catalogue import AVERTISSEMENT, BLOQUANT, PAR_CODE
 from lgpact.config import Configuration, Contrat, Derogation, EffetDeclare, sans_arguments
+from lgpact.langue import t
 from lgpact.modele import END, INCONNU, START, EffetDeBord, Endroit, ExecutionOutil, Graphe, Projet
 from lgpact.provenance import ETAT_ENTIER
 
@@ -85,12 +86,18 @@ def alias_des_noeuds(g: Graphe) -> dict[str, list[str]]:
     return alias
 
 
+def guillemets(nom: str) -> str:
+    """Un nom cité dans un message : « nom » en français, “nom” en anglais."""
+    return t(f"« {nom} »", f"“{nom}”")
+
+
 def designer(nom: str, alias: dict[str, list[str]]) -> str:
     """« a », ou « a » (aussi enregistré sous « b ») quand la même fonction porte deux noms de nœud."""
     autres = alias.get(nom)
     if not autres:
-        return f"« {nom} »"
-    return f"« {nom} » (aussi enregistré sous {', '.join(f'« {a} »' for a in autres)})"
+        return guillemets(nom)
+    noms = ", ".join(guillemets(a) for a in autres)
+    return t(f"« {nom} » (aussi enregistré sous {noms})", f"“{nom}” (also registered as {noms})")
 
 
 def avec_alias(c: Constat, nom: str, alias: dict[str, list[str]]) -> Constat:
@@ -134,13 +141,19 @@ def regles_rejeu(g: Graphe, contrat: Contrat | None = None) -> list[Constat]:
             appels = list(
                 dict.fromkeys(f"`{e.appel}`" + (f" (via `{e.via}`)" if e.via else "") for e in rejoues)
             )
-            categories = ", ".join(sorted({e.categorie for e in rejoues}))
+            categories = ", ".join(sorted({h.libelle_categorie(e.categorie) for e in rejoues}))
             lignes = sorted({e.ligne for e in rejoues})
+            boucle = any(e.ligne > min(fn.interruptions) for e in rejoues)
             c = constat(
                 "LGA201",
-                f"Le nœud {qui} appelle {', '.join(appels)} ({categories}) avant `interrupt()`"
-                + (" ou dans la même boucle" if any(e.ligne > min(fn.interruptions) for e in rejoues) else "")
-                + " : à la reprise, le nœud repart du début et ces appels sont rejoués.",
+                t(
+                    f"Le nœud {qui} appelle {', '.join(appels)} ({categories}) avant `interrupt()`"
+                    + (" ou dans la même boucle" if boucle else "")
+                    + " : à la reprise, le nœud repart du début et ces appels sont rejoués.",
+                    f"Node {qui} calls {', '.join(appels)} ({categories}) before `interrupt()`"
+                    + (" or in the same loop" if boucle else "")
+                    + ": on resume, the node restarts from the top and these calls run again.",
+                ),
                 Endroit(rejoues[0].fichier, lignes[0], noeud=nom, graphe=g.nom),
                 appels=[e.appel for e in rejoues],
                 lignes=lignes,
@@ -156,21 +169,31 @@ def regles_rejeu(g: Graphe, contrat: Contrat | None = None) -> list[Constat]:
             for e in sensibles:
                 distincts.setdefault(sans_arguments(e.appel), e)
             for e in distincts.values():
+                exigee = cle_exigee(e, contrat)
                 c = constat(
                     "LGA203",
-                    f"Le nœud {qui} a un effet de bord (`{e.appel}`"
-                    + (f" via `{e.via}`" if e.via else "")
-                    + f", {e.categorie}) "
-                    + (
-                        f"dont la clé d'idempotence est nulle (`{e.cle_texte}` vaut `None` ou une "
-                        "chaîne vide)"
-                        if e.cle == "nulle"
-                        else "sans clé d'idempotence passée à l'appel"
-                    )
-                    + (
-                        f", alors que le contrat déclare `{e.declare}` non idempotent."
-                        if cle_exigee(e, contrat)
-                        else "."
+                    t(
+                        f"Le nœud {qui} a un effet de bord (`{e.appel}`"
+                        + (f" via `{e.via}`" if e.via else "")
+                        + f", {e.categorie}) "
+                        + (
+                            f"dont la clé d'idempotence est nulle (`{e.cle_texte}` vaut `None` ou une "
+                            "chaîne vide)"
+                            if e.cle == "nulle"
+                            else "sans clé d'idempotence passée à l'appel"
+                        )
+                        + (
+                            f", alors que le contrat déclare `{e.declare}` non idempotent." if exigee else "."
+                        ),
+                        f"Node {qui} has a side effect (`{e.appel}`"
+                        + (f" via `{e.via}`" if e.via else "")
+                        + f", {h.libelle_categorie(e.categorie)}) "
+                        + (
+                            f"whose idempotency key is null (`{e.cle_texte}` is `None` or an empty string)"
+                            if e.cle == "nulle"
+                            else "with no idempotency key passed to the call"
+                        )
+                        + (f", but the contract declares `{e.declare}` non-idempotent." if exigee else "."),
                     ),
                     Endroit(e.fichier, e.ligne, noeud=nom, graphe=g.nom),
                     appel=e.appel,
@@ -184,8 +207,12 @@ def regles_rejeu(g: Graphe, contrat: Contrat | None = None) -> list[Constat]:
         constats.append(
             constat(
                 "LGA202",
-                f"Le graphe « {g.nom} » interrompt ({', '.join(sorted(interruptions))}) mais `compile()` ne reçoit "
-                "aucun checkpointer.",
+                t(
+                    f"Le graphe « {g.nom} » interrompt ({', '.join(sorted(interruptions))}) mais `compile()` "
+                    "ne reçoit aucun checkpointer.",
+                    f"Graph “{g.nom}” interrupts ({', '.join(sorted(interruptions))}) but `compile()` gets "
+                    "no checkpointer.",
+                ),
                 Endroit(g.fichier, g.compile_ligne or g.ligne, graphe=g.nom),
             )
         )
@@ -204,15 +231,27 @@ def regles_rejeu(g: Graphe, contrat: Contrat | None = None) -> list[Constat]:
             # Un effet que le contrat soumet à approbation passe devant : c'est lui qui ferme la porte.
             exiges = [e for e in sensibles if approbation_exigee(e, contrat)]
             premier = (exiges or sensibles)[0]
+            chemin = " → ".join(chemin_sans_approbation(g, atteint)) if exiges else ""
             c = constat(
                 "LGA204",
-                f"Le nœud {designer(nom, alias)} déclenche `{premier.appel}` ({premier.categorie}) sans nœud "
-                "d'approbation humaine sur tous les chemins qui y mènent"
-                + (
-                    f", alors que le contrat déclare `{premier.declare}` soumis à approbation "
-                    f"(chemin sans interruption : {' → '.join(chemin_sans_approbation(g, atteint))})."
-                    if exiges
-                    else "."
+                t(
+                    f"Le nœud {designer(nom, alias)} déclenche `{premier.appel}` ({premier.categorie}) sans "
+                    "nœud d'approbation humaine sur tous les chemins qui y mènent"
+                    + (
+                        f", alors que le contrat déclare `{premier.declare}` soumis à approbation "
+                        f"(chemin sans interruption : {chemin})."
+                        if exiges
+                        else "."
+                    ),
+                    f"Node {designer(nom, alias)} triggers `{premier.appel}` "
+                    f"({h.libelle_categorie(premier.categorie)}) without a human-approval node on every "
+                    "path leading to it"
+                    + (
+                        f", but the contract requires approval for `{premier.declare}` "
+                        f"(path without an interrupt: {chemin})."
+                        if exiges
+                        else "."
+                    ),
                 ),
                 Endroit(premier.fichier, premier.ligne, noeud=nom, graphe=g.nom),
                 appel=premier.appel,
@@ -310,23 +349,38 @@ def regles_donnees_graphe(g: Graphe, projet: Projet, config: Configuration) -> l
         return constats
     if genre == "persistant":  # le cas plateforme est signalé une fois, sur langgraph.json
         declaree = retention_declaree(config)
+        non_appelee = projet.purges_non_appelees[0] if projet.purges_non_appelees else ""
         if declaree is None:
-            suite = "aucune politique de rétention ou de purge n'a été trouvée dans le projet."
+            suite = t(
+                "aucune politique de rétention ou de purge n'a été trouvée dans le projet.",
+                "no retention or purge policy was found in the project.",
+            )
         else:
-            suite = (
+            suite = t(
                 f"le contrat déclare une rétention de {declaree} jour(s), mais aucune purge observable "
                 "n'a été trouvée : ni TTL configuré, ni appel de purge (`delete_thread`, `DELETE FROM "
                 "checkpoints`…) exécuté ou planifié"
                 + (
-                    f" (une fonction de purge existe, {projet.purges_non_appelees[0]}, mais rien ne l'appelle)."
-                    if projet.purges_non_appelees
+                    f" (une fonction de purge existe, {non_appelee}, mais rien ne l'appelle)."
+                    if non_appelee
                     else "."
-                )
+                ),
+                f"the contract declares a retention of {declaree} day(s), but no observable purge was "
+                "found: no TTL configured, and no purge call (`delete_thread`, `DELETE FROM "
+                "checkpoints`…) run or scheduled"
+                + (
+                    f" (a purge function exists, {non_appelee}, but nothing calls it)."
+                    if non_appelee
+                    else "."
+                ),
             )
         constats.append(
             constat(
                 "LGA302",
-                f"Le graphe « {g.nom} » utilise un checkpointer persistant ({g.checkpointer.texte}) et {suite}",
+                t(
+                    f"Le graphe « {g.nom} » utilise un checkpointer persistant ({g.checkpointer.texte}) et {suite}",
+                    f"Graph “{g.nom}” uses a persistent checkpointer ({g.checkpointer.texte}) and {suite}",
+                ),
                 Endroit(g.fichier, g.checkpointer.ligne or g.compile_ligne, graphe=g.nom),
             )
         )
@@ -338,16 +392,23 @@ def regles_donnees_graphe(g: Graphe, projet: Projet, config: Configuration) -> l
             # Avec un contrat, les clés déclarées, et elles seules, sont des données personnelles.
             if declarees is not None:
                 personnelle = cle.nom in declarees
-                motif = "est déclarée donnée personnelle par le contrat"
+                motif = t(
+                    "est déclarée donnée personnelle par le contrat",
+                    "is declared personal data by the contract",
+                )
             else:
                 personnelle = h.est_donnee_personnelle(cle.nom, config.cles_sensibles)
-                motif = "ressemble à une donnée personnelle"
+                motif = t("ressemble à une donnée personnelle", "looks like personal data")
             if personnelle:
                 constats.append(
                     constat(
                         "LGA301",
-                        f"La clé d'état « {cle.nom} » ({g.etat.nom}) {motif} et elle est "
-                        "copiée dans chaque point de reprise, sans purge détectée.",
+                        t(
+                            f"La clé d'état « {cle.nom} » ({g.etat.nom}) {motif} et elle est "
+                            "copiée dans chaque point de reprise, sans purge détectée.",
+                            f"State key “{cle.nom}” ({g.etat.nom}) {motif} and is copied into every "
+                            "checkpoint, with no purge detected.",
+                        ),
                         Endroit(g.etat.fichier, cle.ligne, cle=cle.nom, graphe=g.nom),
                     )
                 )
@@ -364,9 +425,14 @@ def retention_trop_courte(projet: Projet, config: Configuration) -> list[Constat
         return [
             constat(
                 "LGA302",
-                f"La rétention des points de reprise ({projet.retention_jours:g} jour(s), "
-                f"{projet.retention_source}) est plus courte que la durée d'un fil déclarée au contrat "
-                f"({duree} jours) : un fil en pause serait purgé avant sa reprise.",
+                t(
+                    f"La rétention des points de reprise ({projet.retention_jours:g} jour(s), "
+                    f"{projet.retention_source}) est plus courte que la durée d'un fil déclarée au contrat "
+                    f"({duree} jours) : un fil en pause serait purgé avant sa reprise.",
+                    f"Checkpoint retention ({projet.retention_jours:g} day(s), {projet.retention_source}) "
+                    f"is shorter than the thread duration declared in the contract ({duree} days): a paused "
+                    "thread would be purged before it resumes.",
+                ),
                 Endroit(projet.retention_source),
                 retention_jours=projet.retention_jours,
                 duree_fil_jours=duree,
@@ -380,8 +446,12 @@ def retention_trop_courte(projet: Projet, config: Configuration) -> list[Constat
         return [
             constat(
                 "LGA302",
-                f"Le contrat déclare une rétention de {declaree} jour(s), plus courte que la durée d'un fil "
-                f"({duree} jours) : un fil en pause serait purgé avant sa reprise.",
+                t(
+                    f"Le contrat déclare une rétention de {declaree} jour(s), plus courte que la durée d'un "
+                    f"fil ({duree} jours) : un fil en pause serait purgé avant sa reprise.",
+                    f"The contract declares a retention of {declaree} day(s), shorter than the thread "
+                    f"duration ({duree} days): a paused thread would be purged before it resumes.",
+                ),
                 Endroit(config.source),
                 retention_jours=declaree,
                 duree_fil_jours=duree,
@@ -400,8 +470,13 @@ def regles_donnees_projet(projet: Projet, config: Configuration | None = None) -
         constats.append(
             constat(
                 "LGA302",
-                f"LangGraph Platform conserve les points de reprise de {len(deployes)} graphe(s) déployé(s) "
-                "dans Postgres, et langgraph.json ne configure pas `checkpointer.ttl` (aucune autre purge trouvée).",
+                t(
+                    f"LangGraph Platform conserve les points de reprise de {len(deployes)} graphe(s) "
+                    "déployé(s) dans Postgres, et langgraph.json ne configure pas `checkpointer.ttl` (aucune "
+                    "autre purge trouvée).",
+                    f"LangGraph Platform keeps the checkpoints of {len(deployes)} deployed graph(s) in "
+                    "Postgres, and langgraph.json does not set `checkpointer.ttl` (no other purge found).",
+                ),
                 Endroit("langgraph.json"),
                 graphes=deployes,
             )
@@ -409,28 +484,35 @@ def regles_donnees_projet(projet: Projet, config: Configuration | None = None) -
     if projet.traces and not projet.masquage:
         fichier, ligne = endroit_de_l_indice(projet.traces[0])
         promis = bool(config.contrat and config.contrat.donnees.traces_masquees)
+        indices = ", ".join(x.split(" ")[-1].strip("()") for x in projet.traces[:3])
         c = constat(
             "LGA303",
-            f"Des traces sont activées ou prévues ({', '.join(t.split(' ')[-1].strip('()') for t in projet.traces[:3])}) "
-            "sans masquage des entrées et sorties"
-            + (", alors que le contrat déclare des traces masquées." if promis else "."),
+            t(
+                f"Des traces sont activées ou prévues ({indices}) sans masquage des entrées et sorties"
+                + (", alors que le contrat déclare des traces masquées." if promis else "."),
+                f"Tracing is enabled or planned ({indices}) without masking inputs and outputs"
+                + (", but the contract declares masked traces." if promis else "."),
+            ),
             Endroit(fichier, ligne),
             indices=projet.traces[:10],
         )
         if promis:
             c.gravite = BLOQUANT  # le contrat promet le masquage : son absence ferme la porte
         constats.append(c)
+    declarees = bool(config.contrat and config.contrat.donnees.cles_personnelles is not None)
     for endroit, variable in projet.journaux_bruts:
         constats.append(
             constat(
                 "LGA304",
-                f"Un journal ou une trace écrit « {endroit.cle} » tel quel"
-                + (f" (par la variable `{variable}`, qui en dérive)" if variable else "")
-                + ", sans empreinte"
-                + (
-                    " : le contrat déclare cette clé donnée personnelle."
-                    if config.contrat and config.contrat.donnees.cles_personnelles is not None
-                    else "."
+                t(
+                    f"Un journal ou une trace écrit « {endroit.cle} » tel quel"
+                    + (f" (par la variable `{variable}`, qui en dérive)" if variable else "")
+                    + ", sans empreinte"
+                    + (" : le contrat déclare cette clé donnée personnelle." if declarees else "."),
+                    f"A log or trace writes “{endroit.cle}” as is"
+                    + (f" (through the variable `{variable}`, derived from it)" if variable else "")
+                    + ", unhashed"
+                    + (": the contract declares this key personal data." if declarees else "."),
                 ),
                 Endroit(endroit.fichier, endroit.ligne),
                 valeur=endroit.cle,
@@ -479,20 +561,41 @@ def regles_interruption_tracee(g: Graphe, projet: Projet, config: Configuration)
                 cles += [c for c in g.etat.cles if personnelle(c) and c not in cles]
             if not cles:
                 continue
-            cites = [f"« {k} »" + (f" (par la variable `{par[k]}`)" if k in par else "") for k in cles]
+            cites = [
+                guillemets(k)
+                + (
+                    t(f" (par la variable `{par[k]}`)", f" (through the variable `{par[k]}`)")
+                    if k in par
+                    else ""
+                )
+                for k in cles
+            ]
+            trace = projet.traces[0].split(" ")[-1].strip("()")
             c = constat(
                 "LGA305",
-                f"Le nœud {designer(nom, alias)} passe {', '.join(cites)} à `interrupt()`"
-                + (" (l'état entier)" if charge.etat_entier else "")
-                + " : la valeur part dans le champ d'erreur des traces "
-                f"({projet.traces[0].split(' ')[-1].strip('()')}), que le masquage des entrées et des "
-                "sorties ne couvre pas"
-                + (
-                    ", alors que le contrat déclare des traces masquées."
-                    if promis
-                    else " ; le contrat déclare ces clés données personnelles."
-                    if declarees is not None
-                    else "."
+                t(
+                    f"Le nœud {designer(nom, alias)} passe {', '.join(cites)} à `interrupt()`"
+                    + (" (l'état entier)" if charge.etat_entier else "")
+                    + f" : la valeur part dans le champ d'erreur des traces ({trace}), que le masquage des "
+                    "entrées et des sorties ne couvre pas"
+                    + (
+                        ", alors que le contrat déclare des traces masquées."
+                        if promis
+                        else " ; le contrat déclare ces clés données personnelles."
+                        if declarees is not None
+                        else "."
+                    ),
+                    f"Node {designer(nom, alias)} passes {', '.join(cites)} to `interrupt()`"
+                    + (" (the whole state)" if charge.etat_entier else "")
+                    + f": the value lands in the error field of traces ({trace}), which input and output "
+                    "masking does not cover"
+                    + (
+                        ", but the contract declares masked traces."
+                        if promis
+                        else "; the contract declares these keys personal data."
+                        if declarees is not None
+                        else "."
+                    ),
                 ),
                 Endroit(fn.fichier, charge.ligne, noeud=nom, graphe=g.nom),
                 cles=cles,
@@ -598,8 +701,12 @@ def regles_hygiene(g: Graphe, projet: Projet) -> list[Constat]:
             constats.append(
                 constat(
                     "LGA401",
-                    f"Boucle {' ↔ '.join(sorted(boucle))} sans compteur dans l'état ni comparaison chiffrée dans "
-                    "le routage.",
+                    t(
+                        f"Boucle {' ↔ '.join(sorted(boucle))} sans compteur dans l'état ni comparaison chiffrée "
+                        "dans le routage.",
+                        f"Loop {' ↔ '.join(sorted(boucle))} with no counter in the state and no numeric "
+                        "comparison in the routing.",
+                    ),
                     Endroit(noeud.fichier, noeud.ligne, noeud=premier, graphe=g.nom),
                     noeuds=sorted(boucle),
                 )
@@ -608,7 +715,11 @@ def regles_hygiene(g: Graphe, projet: Projet) -> list[Constat]:
         constats.append(
             constat(
                 "LGA405",
-                f"Le graphe « {g.nom} » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet.",
+                t(
+                    f"Le graphe « {g.nom} » contient une boucle et aucune `recursion_limit` n'est configurée "
+                    "dans le projet.",
+                    f"Graph “{g.nom}” contains a loop and no `recursion_limit` is set in the project.",
+                ),
                 Endroit(g.fichier, g.compile_ligne or g.ligne, graphe=g.nom),
                 noeuds=sorted(set().union(*boucles)),
             )
@@ -622,7 +733,10 @@ def regles_hygiene(g: Graphe, projet: Projet) -> list[Constat]:
                 constats.append(
                     constat(
                         "LGA402",
-                        f"Le nœud « {nom} » n'est accessible depuis START par aucun chemin.",
+                        t(
+                            f"Le nœud « {nom} » n'est accessible depuis START par aucun chemin.",
+                            f"Node “{nom}” cannot be reached from START by any path.",
+                        ),
                         Endroit(noeud.fichier, noeud.ligne, noeud=nom, graphe=g.nom),
                     )
                 )
@@ -640,7 +754,10 @@ def regles_hygiene(g: Graphe, projet: Projet) -> list[Constat]:
                 constats.append(
                     constat(
                         "LGA403",
-                        f"Depuis le nœud « {nom} », aucun chemin ne mène à END.",
+                        t(
+                            f"Depuis le nœud « {nom} », aucun chemin ne mène à END.",
+                            f"No path leads from node “{nom}” to END.",
+                        ),
                         Endroit(noeud.fichier, noeud.ligne, noeud=nom, graphe=g.nom),
                     )
                 )
@@ -649,8 +766,12 @@ def regles_hygiene(g: Graphe, projet: Projet) -> list[Constat]:
             constats.append(
                 constat(
                     "LGA404",
-                    f"L'arête conditionnelle depuis « {c.source} » (`{c.fonction}`) n'a ni `path_map` ni annotation "
-                    "`Literal` : ses destinations sont invisibles.",
+                    t(
+                        f"L'arête conditionnelle depuis « {c.source} » (`{c.fonction}`) n'a ni `path_map` ni "
+                        "annotation `Literal` : ses destinations sont invisibles.",
+                        f"The conditional edge from “{c.source}” (`{c.fonction}`) has neither a `path_map` nor "
+                        "a `Literal` annotation: its destinations are invisible.",
+                    ),
                     Endroit(g.fichier, c.ligne, noeud=c.source, graphe=g.nom),
                 )
             )
@@ -675,10 +796,12 @@ def effets_a_evaluer(contrat: Contrat) -> list[tuple[str, str]]:
     """Les effets du contrat qu'une évaluation doit couvrir, avec la raison : (appel, « approbation exigée »)."""
     attendus = []
     for effet in contrat.effets:
-        raisons = ["approbation exigée"] if effet.approbation else []
-        raisons += ["clé d'idempotence attendue"] if effet.idempotent is False else []
+        raisons = [t("approbation exigée", "approval required")] if effet.approbation else []
+        raisons += (
+            [t("clé d'idempotence attendue", "idempotency key expected")] if effet.idempotent is False else []
+        )
         if raisons:
-            attendus.append((effet.nom, " et ".join(raisons)))
+            attendus.append((effet.nom, t(" et ", " and ").join(raisons)))
     return attendus
 
 
@@ -693,17 +816,31 @@ def regles_couverture(projet: Projet, contrat: Contrat, source: str) -> list[Con
     suite = contrat.evaluation.suite.removeprefix("./").rstrip("/")
     racine = Path(projet.racine)
     if suite and not (racine / suite).is_dir():
-        ou = f"la suite déclarée au contrat (`{suite}`) est introuvable"
+        ou = t(
+            f"la suite déclarée au contrat (`{suite}`) est introuvable",
+            f"the suite declared in the contract (`{suite}`) cannot be found",
+        )
     elif suite:
-        ou = f"aucun `Task.md` de `{suite}/tasks/` ne le nomme"
+        ou = t(
+            f"aucun `Task.md` de `{suite}/tasks/` ne le nomme", f"no `Task.md` in `{suite}/tasks/` names it"
+        )
     else:
-        ou = "aucun `Task.md` sous `evals/*/tasks/` ne le nomme"
+        ou = t(
+            "aucun `Task.md` sous `evals/*/tasks/` ne le nomme",
+            "no `Task.md` under `evals/*/tasks/` names it",
+        )
+    # lgpact lit la ligne attendue dans le Task.md sous ses deux formes (française et anglaise).
     return [
         constat(
             "LGA605",
-            ("L'outil" if contrat.outil(appel) else "L'effet")
-            + f" `{appel}` ({raison} au contrat) n'a pas d'évaluation : {ou} "
-            f"(ligne attendue : `Effet du contrat : {appel}`).",
+            t(
+                ("L'outil" if contrat.outil(appel) else "L'effet")
+                + f" `{appel}` ({raison} au contrat) n'a pas d'évaluation : {ou} "
+                f"(ligne attendue : `Effet du contrat : {appel}`).",
+                ("The tool" if contrat.outil(appel) else "The side effect")
+                + f" `{appel}` ({raison} by the contract) has no evaluation: {ou} "
+                f"(expected line: `Contract effect: {appel}`).",
+            ),
             Endroit(source, cle=appel),
             appel=appel,
             taches=sorted(projet.taches),
@@ -722,17 +859,32 @@ def regles_presence(projet: Projet, contrat: Contrat | None = None, source: str 
     jeu = contrat.evaluation.jeu.removeprefix("./").rstrip("/") if contrat else ""
     if jeu and not (Path(projet.racine) / jeu).exists():
         constats.append(
-            constat("LGA601", f"Le jeu d'évaluation déclaré au contrat (`{jeu}`) est introuvable.", Endroit())
+            constat(
+                "LGA601",
+                t(
+                    f"Le jeu d'évaluation déclaré au contrat (`{jeu}`) est introuvable.",
+                    f"The eval set declared in the contract (`{jeu}`) cannot be found.",
+                ),
+                Endroit(),
+            )
         )
     elif jeu and contrat.evaluation.en_ci and not projet.evals_en_ci:
         constats.append(
             constat(
                 "LGA602",
-                f"Le contrat déclare que `{jeu}` passe en CI, mais "
-                + (
-                    f"aucun fichier de CI ({', '.join(projet.fichiers_ci[:3])}) ne lance d'évaluation."
-                    if projet.fichiers_ci
-                    else "le projet n'a aucune CI."
+                t(
+                    f"Le contrat déclare que `{jeu}` passe en CI, mais "
+                    + (
+                        f"aucun fichier de CI ({', '.join(projet.fichiers_ci[:3])}) ne lance d'évaluation."
+                        if projet.fichiers_ci
+                        else "le projet n'a aucune CI."
+                    ),
+                    f"The contract declares that `{jeu}` runs in CI, but "
+                    + (
+                        f"no CI file ({', '.join(projet.fichiers_ci[:3])}) runs an evaluation."
+                        if projet.fichiers_ci
+                        else "the project has no CI."
+                    ),
                 ),
                 Endroit(projet.fichiers_ci[0] if projet.fichiers_ci else ""),
             )
@@ -743,8 +895,11 @@ def regles_presence(projet: Projet, contrat: Contrat | None = None, source: str 
         constats.append(
             constat(
                 "LGA601",
-                "Aucun jeu d'évaluation trouvé (dossier evals/, fichiers *eval*, "
-                "LangSmith evaluate, openevals…).",
+                t(
+                    "Aucun jeu d'évaluation trouvé (dossier evals/, fichiers *eval*, "
+                    "LangSmith evaluate, openevals…).",
+                    "No eval set found (evals/ folder, *eval* files, LangSmith evaluate, openevals…).",
+                ),
                 Endroit(),
             )
         )
@@ -752,8 +907,12 @@ def regles_presence(projet: Projet, contrat: Contrat | None = None, source: str 
         constats.append(
             constat(
                 "LGA602",
-                f"Évaluations trouvées ({', '.join(projet.evals[:3])}) mais aucun "
-                f"fichier de CI ({', '.join(projet.fichiers_ci[:3])}) ne les lance.",
+                t(
+                    f"Évaluations trouvées ({', '.join(projet.evals[:3])}) mais aucun "
+                    f"fichier de CI ({', '.join(projet.fichiers_ci[:3])}) ne les lance.",
+                    f"Evaluations found ({', '.join(projet.evals[:3])}) but no CI file "
+                    f"({', '.join(projet.fichiers_ci[:3])}) runs them.",
+                ),
                 Endroit(projet.fichiers_ci[0]),
             )
         )
@@ -761,19 +920,32 @@ def regles_presence(projet: Projet, contrat: Contrat | None = None, source: str 
         constats.append(
             constat(
                 "LGA602",
-                f"Évaluations trouvées ({', '.join(projet.evals[:3])}) mais le projet n'a aucune CI.",
+                t(
+                    f"Évaluations trouvées ({', '.join(projet.evals[:3])}) mais le projet n'a aucune CI.",
+                    f"Evaluations found ({', '.join(projet.evals[:3])}) but the project has no CI.",
+                ),
                 Endroit(),
             )
         )
     if not projet.traces:
         constats.append(
-            constat("LGA603", "Aucune configuration LangSmith, Langfuse ou OpenTelemetry trouvée.", Endroit())
+            constat(
+                "LGA603",
+                t(
+                    "Aucune configuration LangSmith, Langfuse ou OpenTelemetry trouvée.",
+                    "No LangSmith, Langfuse or OpenTelemetry configuration found.",
+                ),
+                Endroit(),
+            )
         )
     for endroit, classe in projet.modeles_en_dur:
         constats.append(
             constat(
                 "LGA604",
-                f"`{classe}(...)` instancié directement : le fournisseur est codé en dur.",
+                t(
+                    f"`{classe}(...)` instancié directement : le fournisseur est codé en dur.",
+                    f"`{classe}(...)` instantiated directly: the provider is hardcoded.",
+                ),
                 Endroit(endroit.fichier, endroit.ligne),
                 classe=classe,
             )
@@ -800,9 +972,15 @@ def regles_contrat(projet: Projet, config: Configuration) -> list[Constat]:
                 constats.append(
                     constat(
                         "LGA701",
-                        f"Le nœud « {nom} » appelle `{e.appel}`"
-                        + (f" (via `{e.via}`)" if e.via else "")
-                        + f" ({e.categorie}), un effet de bord que le contrat ne déclare pas.",
+                        t(
+                            f"Le nœud « {nom} » appelle `{e.appel}`"
+                            + (f" (via `{e.via}`)" if e.via else "")
+                            + f" ({e.categorie}), un effet de bord que le contrat ne déclare pas.",
+                            f"Node “{nom}” calls `{e.appel}`"
+                            + (f" (via `{e.via}`)" if e.via else "")
+                            + f" ({h.libelle_categorie(e.categorie)}), a side effect the contract does not "
+                            "declare.",
+                        ),
                         Endroit(e.fichier, e.ligne, noeud=nom, graphe=g.nom),
                         appel=e.appel,
                         categorie=e.categorie,
@@ -813,7 +991,12 @@ def regles_contrat(projet: Projet, config: Configuration) -> list[Constat]:
             constats.append(
                 constat(
                     "LGA702",
-                    f"Le contrat déclare l'effet `{effet.appel}`, mais aucun appel de ce nom n'existe dans le code.",
+                    t(
+                        f"Le contrat déclare l'effet `{effet.appel}`, mais aucun appel de ce nom n'existe dans "
+                        "le code.",
+                        f"The contract declares the side effect `{effet.appel}`, but no call by that name exists "
+                        "in the code.",
+                    ),
                     Endroit(config.source, cle=effet.appel),
                     appel=effet.appel,
                 )
@@ -851,7 +1034,8 @@ def outils_tous_declares(e: EffetDeBord, projet: Projet, contrat: Contrat) -> bo
     return True
 
 
-RAISON_PAR_DEFAUT = "outil choisi à l'exécution"
+def raison_par_defaut() -> str:
+    return t("outil choisi à l'exécution", "tool chosen at run time")
 
 
 @dataclass
@@ -878,7 +1062,12 @@ def executions(projet: Projet) -> list[Execution]:
                     noeud.ligne,
                     noms=lus or [],
                     connus=lus is not None,
-                    raison="" if lus is not None else "la liste d'outils du `ToolNode` n'a pas pu être lue",
+                    raison=""
+                    if lus is not None
+                    else t(
+                        "la liste d'outils du `ToolNode` n'a pas pu être lue",
+                        "the `ToolNode` tool list could not be read",
+                    ),
                 )
                 trouvees.append(Execution(g, nom, noeud.fichier, site))
             for e in noeud.fonction.effets_tous if noeud.fonction else []:
@@ -887,7 +1076,10 @@ def executions(projet: Projet) -> list[Execution]:
                 elif e.categorie == "outil":
                     site = ExecutionOutil(
                         e.ligne,
-                        raison=f"l'outil est exécuté dans `{e.via}`, une fonction appelée par le nœud",
+                        raison=t(
+                            f"l'outil est exécuté dans `{e.via}`, une fonction appelée par le nœud",
+                            f"the tool runs inside `{e.via}`, a function the node calls",
+                        ),
                     )
                     trouvees.append(Execution(g, nom, e.fichier, site))
     return trouvees
@@ -943,16 +1135,24 @@ def regles_outils(projet: Projet, config: Configuration) -> list[Constat]:
                 ou = projet.appels_vus.get(effet.appel, "")
                 fichier, ligne = endroit_de_l_indice(ou)
                 dans = (
-                    f" Il est dans le corps de l'outil `{porteurs[0]}`, qu'aucun nœud n'exécute de façon "
-                    "lisible."
+                    t(
+                        f" Il est dans le corps de l'outil `{porteurs[0]}`, qu'aucun nœud n'exécute de façon "
+                        "lisible.",
+                        f" It sits in the body of the tool `{porteurs[0]}`, which no node runs in a readable way.",
+                    )
                     if porteurs
                     else ""
                 )
                 constats.append(
                     constat(
                         "LGA003",
-                        f"Effet déclaré non vérifié : `{effet.appel}` existe dans le code ({ou}) mais lgpact "
-                        f"ne l'a rattaché à aucun nœud.{dans} LGA201, LGA203 et LGA204 n'y sont pas vérifiées.",
+                        t(
+                            f"Effet déclaré non vérifié : `{effet.appel}` existe dans le code ({ou}) mais lgpact "
+                            f"ne l'a rattaché à aucun nœud.{dans} LGA201, LGA203 et LGA204 n'y sont pas vérifiées.",
+                            f"Declared side effect not verified: `{effet.appel}` exists in the code ({ou}) but "
+                            f"lgpact did not tie it to any node.{dans} LGA201, LGA203 and LGA204 are not checked "
+                            "on it.",
+                        ),
                         Endroit(fichier, ligne, cle=effet.appel),
                         appel=effet.appel,
                     )
@@ -972,15 +1172,18 @@ def _verifier_outil(
     constats: list[Constat] = []
     outil = projet.outils.get(nom)
     declare = effet.designation  # « l'outil `x` » ou « l'effet `service.send` »
-    par_l_appel = (
-        f", qui appelle `{effet.appel}`" if effet.appel else ""
-    )  # l'outil porte un effet déclaré par `appel`
+    # l'outil porte un effet déclaré par `appel`
+    par_l_appel = t(f", qui appelle `{effet.appel}`", f", which calls `{effet.appel}`") if effet.appel else ""
     if outil is None and nom not in projet.outils_cites:
         return [
             constat(
                 "LGA702",
-                f"Le contrat déclare l'outil `{nom}`, mais aucun outil de ce nom n'est défini ni cité dans "
-                "le code.",
+                t(
+                    f"Le contrat déclare l'outil `{nom}`, mais aucun outil de ce nom n'est défini ni cité dans "
+                    "le code.",
+                    f"The contract declares the tool `{nom}`, but no tool by that name is defined or referenced "
+                    "in the code.",
+                ),
                 Endroit(config.source, cle=nom),
                 appel=nom,
             )
@@ -993,9 +1196,14 @@ def _verifier_outil(
         return [
             constat(
                 "LGA003",
-                f"Effet déclaré non vérifié : l'outil `{nom}` existe dans le code ({ou}) mais lgpact ne l'a "
-                "rattaché à aucun nœud : ni `ToolNode`, ni appel `….invoke(...)` d'un nœud ne l'exécute de "
-                "façon lisible. LGA201, LGA203 et LGA204 n'y sont pas vérifiées.",
+                t(
+                    f"Effet déclaré non vérifié : l'outil `{nom}` existe dans le code ({ou}) mais lgpact ne "
+                    "l'a rattaché à aucun nœud : ni `ToolNode`, ni appel `….invoke(...)` d'un nœud ne "
+                    "l'exécute de façon lisible. LGA201, LGA203 et LGA204 n'y sont pas vérifiées.",
+                    f"Declared side effect not verified: the tool `{nom}` exists in the code ({ou}) but lgpact "
+                    "did not tie it to any node: no `ToolNode` and no `….invoke(...)` call in a node runs it "
+                    "in a readable way. LGA201, LGA203 and LGA204 are not checked on it.",
+                ),
                 Endroit(fichier, ligne, cle=nom),
                 appel=nom,
                 outil=nom,
@@ -1011,10 +1219,16 @@ def _verifier_outil(
                 constats.append(
                     constat(
                         "LGA003",
-                        f"Outil non vérifié : le nœud « {x.noeud} » exécute l'outil `{nom}`{par_l_appel} "
-                        "après un `interrupt()` qui ne le précède que sur certains chemins du nœud (il "
-                        f"est dans une branche), alors que le contrat déclare {declare} soumis à "
-                        "approbation : LGA204 n'a pas pu trancher.",
+                        t(
+                            f"Outil non vérifié : le nœud « {x.noeud} » exécute l'outil `{nom}`{par_l_appel} "
+                            "après un `interrupt()` qui ne le précède que sur certains chemins du nœud (il "
+                            f"est dans une branche), alors que le contrat déclare {declare} soumis à "
+                            "approbation : LGA204 n'a pas pu trancher.",
+                            f"Tool not verified: node “{x.noeud}” runs the tool `{nom}`{par_l_appel} after an "
+                            "`interrupt()` that precedes it on only some paths through the node (it sits in a "
+                            f"branch), but the contract requires approval for {declare}: LGA204 could not "
+                            "decide.",
+                        ),
                         endroit,
                         appel=nom,
                         outil=nom,
@@ -1022,16 +1236,25 @@ def _verifier_outil(
                 )
                 continue
             interne = x.graphe.noeuds[x.noeud].interrompt
+            chemin = "" if interne else " → ".join(chemin_sans_approbation(x.graphe, x.noeud))
             c = constat(
                 "LGA204",
-                f"Le nœud « {x.noeud} » exécute l'outil `{nom}`{par_l_appel} sans validation humaine, "
-                f"alors que le contrat déclare {declare} soumis à approbation : "
-                + (
-                    "le filtre par nom du nœud laisse cet outil atteindre un appel qu'aucun `interrupt()` "
-                    "ne précède."
-                    if interne
-                    else "aucune interruption ne précède cet appel (chemin sans interruption : "
-                    f"{' → '.join(chemin_sans_approbation(x.graphe, x.noeud))})."
+                t(
+                    f"Le nœud « {x.noeud} » exécute l'outil `{nom}`{par_l_appel} sans validation humaine, "
+                    f"alors que le contrat déclare {declare} soumis à approbation : "
+                    + (
+                        "le filtre par nom du nœud laisse cet outil atteindre un appel qu'aucun "
+                        "`interrupt()` ne précède."
+                        if interne
+                        else f"aucune interruption ne précède cet appel (chemin sans interruption : {chemin})."
+                    ),
+                    f"Node “{x.noeud}” runs the tool `{nom}`{par_l_appel} without human approval, but the "
+                    f"contract requires approval for {declare}: "
+                    + (
+                        "the node's name filter lets this tool reach a call that no `interrupt()` precedes."
+                        if interne
+                        else f"no interrupt precedes this call (path without an interrupt: {chemin})."
+                    ),
                 ),
                 endroit,
                 appel=nom,
@@ -1046,10 +1269,16 @@ def _verifier_outil(
             constats.append(
                 constat(
                     "LGA003",
-                    f"Outil non vérifié : le contrat déclare {declare} soumis à approbation, mais le nœud "
-                    f"« {x.noeud} » exécute sans validation humaine un outil que lgpact n'a pas pu "
-                    f"identifier ({x.site.raison or RAISON_PAR_DEFAUT}) : `{nom}` y passe "
-                    "peut-être. LGA204 n'a pas pu trancher.",
+                    t(
+                        f"Outil non vérifié : le contrat déclare {declare} soumis à approbation, mais le nœud "
+                        f"« {x.noeud} » exécute sans validation humaine un outil que lgpact n'a pas pu "
+                        f"identifier ({x.site.raison or raison_par_defaut()}) : `{nom}` y passe "
+                        "peut-être. LGA204 n'a pas pu trancher.",
+                        f"Tool not verified: the contract requires approval for {declare}, but node "
+                        f"“{x.noeud}” runs, without human approval, a tool lgpact could not identify "
+                        f"({x.site.raison or raison_par_defaut()}): `{nom}` may be among them. LGA204 could "
+                        "not decide.",
+                    ),
                     Endroit(x.fichier, x.site.ligne, noeud=x.noeud, graphe=x.graphe.nom),
                     appel=nom,
                     outil=nom,
@@ -1060,16 +1289,24 @@ def _verifier_outil(
         fonction = outil.fonction if outil else None
         if fonction is None or not vises:
             raison = (
-                "son corps n'est pas dans le projet"
+                t("son corps n'est pas dans le projet", "its body is not in the project")
                 if fonction is None
-                else "aucun effet de bord n'a été reconnu dans son corps"
+                else t(
+                    "aucun effet de bord n'a été reconnu dans son corps",
+                    "no side effect was recognized in its body",
+                )
             )
             constats.append(
                 constat(
                     "LGA003",
-                    f"Outil non vérifié : le contrat déclare l'outil `{nom}` non idempotent, mais {raison} "
-                    "(déclarer l'appel réel par `appel = \"…\"` le rend lisible) : la clé d'idempotence "
-                    "attendue par LGA203 n'a pas pu y être cherchée.",
+                    t(
+                        f"Outil non vérifié : le contrat déclare l'outil `{nom}` non idempotent, mais {raison} "
+                        "(déclarer l'appel réel par `appel = \"…\"` le rend lisible) : la clé d'idempotence "
+                        "attendue par LGA203 n'a pas pu y être cherchée.",
+                        f"Tool not verified: the contract declares the tool `{nom}` non-idempotent, but "
+                        f'{raison} (declaring the real call with `appel = "…"` makes it readable): the '
+                        "idempotency key LGA203 expects could not be looked for.",
+                    ),
                     Endroit(fichier, ligne, cle=nom),
                     appel=nom,
                     outil=nom,
@@ -1082,20 +1319,32 @@ def _verifier_outil(
                     distincts.setdefault(sans_arguments(e.appel), e)
             executants = sorted({x.noeud for x in certains}) or sorted({x.noeud for x in possibles})
             for e in distincts.values():
+                par_qui = ", ".join(guillemets(n) for n in executants)
                 constats.append(
                     constat(
                         "LGA203",
-                        f"L'outil `{nom}` a un effet de bord (`{e.appel}`"
-                        + (f" via `{e.via}`" if e.via else "")
-                        + f", {e.categorie}) "
-                        + (
-                            f"dont la clé d'idempotence est nulle (`{e.cle_texte}` vaut `None` ou une "
-                            "chaîne vide)"
-                            if e.cle == "nulle"
-                            else "sans clé d'idempotence passée à l'appel"
-                        )
-                        + f", alors que le contrat déclare {declare} non idempotent (outil exécuté par "
-                        f"{', '.join(f'« {n} »' for n in executants)}).",
+                        t(
+                            f"L'outil `{nom}` a un effet de bord (`{e.appel}`"
+                            + (f" via `{e.via}`" if e.via else "")
+                            + f", {e.categorie}) "
+                            + (
+                                f"dont la clé d'idempotence est nulle (`{e.cle_texte}` vaut `None` ou une "
+                                "chaîne vide)"
+                                if e.cle == "nulle"
+                                else "sans clé d'idempotence passée à l'appel"
+                            )
+                            + f", alors que le contrat déclare {declare} non idempotent (outil exécuté par "
+                            f"{par_qui}).",
+                            f"Tool `{nom}` has a side effect (`{e.appel}`"
+                            + (f" via `{e.via}`" if e.via else "")
+                            + f", {h.libelle_categorie(e.categorie)}) "
+                            + (
+                                f"whose idempotency key is null (`{e.cle_texte}` is `None` or an empty string)"
+                                if e.cle == "nulle"
+                                else "with no idempotency key passed to the call"
+                            )
+                            + f", but the contract declares {declare} non-idempotent (tool run by {par_qui}).",
+                        ),
                         Endroit(e.fichier, e.ligne, cle=nom),
                         appel=e.appel,
                         outil=nom,
@@ -1117,8 +1366,11 @@ def regles_non_audite(projet: Projet) -> list[Constat]:
             constats.append(
                 constat(
                     "LGA003",
-                    f"Le graphe « {g.nom} » a été trouvé mais aucun de ses nœuds n'a pu être lu : "
-                    "aucune règle ne s'y applique.",
+                    t(
+                        f"Le graphe « {g.nom} » a été trouvé mais aucun de ses nœuds n'a pu être lu : "
+                        "aucune règle ne s'y applique.",
+                        f"Graph “{g.nom}” was found but none of its nodes could be read: no rule applies to it.",
+                    ),
                     Endroit(g.fichier, g.ligne, graphe=g.nom),
                 )
             )
@@ -1126,9 +1378,14 @@ def regles_non_audite(projet: Projet) -> list[Constat]:
             constats.append(
                 constat(
                     "LGA003",
-                    f"Checkpointer non identifié : le graphe « {g.nom} » est compilé avec "
-                    f"`{g.checkpointer.texte}`, que lgpact n'a pas su relier à une classe de checkpointer. "
-                    "La rétention (LGA302) et les données persistées (LGA301) n'y sont pas vérifiées.",
+                    t(
+                        f"Checkpointer non identifié : le graphe « {g.nom} » est compilé avec "
+                        f"`{g.checkpointer.texte}`, que lgpact n'a pas su relier à une classe de checkpointer. "
+                        "La rétention (LGA302) et les données persistées (LGA301) n'y sont pas vérifiées.",
+                        f"Unidentified checkpointer: graph “{g.nom}” is compiled with `{g.checkpointer.texte}`, "
+                        "which lgpact could not link to a checkpointer class. Retention (LGA302) and persisted "
+                        "data (LGA301) are not checked on it.",
+                    ),
                     Endroit(g.fichier, g.checkpointer.ligne or g.compile_ligne, graphe=g.nom),
                     checkpointer=g.checkpointer.texte,
                 )
@@ -1138,8 +1395,12 @@ def regles_non_audite(projet: Projet) -> list[Constat]:
         constats.append(
             constat(
                 "LGA003",
-                f"{len(fichiers)} fichier(s) importent langgraph, langchain ou deepagents "
-                f"({', '.join(fichiers[:3])}{'…' if len(fichiers) > 3 else ''}) mais aucun graphe n'a été lu.",
+                t(
+                    f"{len(fichiers)} fichier(s) importent langgraph, langchain ou deepagents "
+                    f"({', '.join(fichiers[:3])}{'…' if len(fichiers) > 3 else ''}) mais aucun graphe n'a été lu.",
+                    f"{len(fichiers)} file(s) import langgraph, langchain or deepagents "
+                    f"({', '.join(fichiers[:3])}{'…' if len(fichiers) > 3 else ''}) but no graph was read.",
+                ),
                 Endroit(fichiers[0]),
                 fichiers=fichiers[:20],
             )
@@ -1209,7 +1470,10 @@ def finaliser(constats: list[Constat], config: Configuration) -> list[Constat]:
             resultat.append(
                 constat(
                     "LGA001",
-                    f"Dérogation pour une règle inconnue « {d.regle} ».",
+                    t(
+                        f"Dérogation pour une règle inconnue « {d.regle} ».",
+                        f"Waiver for an unknown rule “{d.regle}”.",
+                    ),
                     Endroit(d.source),
                     regle=d.regle,
                 )
@@ -1219,8 +1483,11 @@ def finaliser(constats: list[Constat], config: Configuration) -> list[Constat]:
             resultat.append(
                 constat(
                     "LGA001",
-                    f"La dérogation {d.regle} @ {d.endroit or '*'} n'a pas de justification : "
-                    "elle n'est pas appliquée.",
+                    t(
+                        f"La dérogation {d.regle} @ {d.endroit or '*'} n'a pas de justification : "
+                        "elle n'est pas appliquée.",
+                        f"Waiver {d.regle} @ {d.endroit or '*'} has no justification: it is not applied.",
+                    ),
                     Endroit(d.source),
                     regle=d.regle,
                 )
@@ -1234,7 +1501,10 @@ def finaliser(constats: list[Constat], config: Configuration) -> list[Constat]:
             resultat.append(
                 constat(
                     "LGA002",
-                    f"La dérogation {d.regle} @ {d.endroit} ne couvre aucun constat.",
+                    t(
+                        f"La dérogation {d.regle} @ {d.endroit} ne couvre aucun constat.",
+                        f"Waiver {d.regle} @ {d.endroit} covers no finding.",
+                    ),
                     Endroit(d.source),
                     regle=d.regle,
                 )

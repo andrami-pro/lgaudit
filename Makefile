@@ -17,8 +17,9 @@ demo:  ## Le scénario de migration : main propre, cassante fermée (1), additiv
 	uv run lgpact check . --sans-reseau > /dev/null
 	@echo "demo : porte attendue sur chaque exemple"
 
-regles:  ## Régénère docs/regles.md depuis le catalogue
-	uv run lgpact rules --format markdown > docs/regles.md
+regles:  ## Régénère docs/regles.md (français) et docs/rules.md (anglais) depuis le catalogue
+	uv run lgpact --lang fr rules --format markdown > docs/regles.md
+	uv run lgpact --lang en rules --format markdown > docs/rules.md
 
 install-skills:  ## Copie les skills dans Claude Code et Pi
 	mkdir -p $(HOME)/.claude/skills $(HOME)/.pi/agent/skills

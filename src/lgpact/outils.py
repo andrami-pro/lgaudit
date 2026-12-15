@@ -29,6 +29,7 @@ from lgpact.extraction import (
     texte,
     valeurs_locales,
 )
+from lgpact.langue import t
 from lgpact.modele import ExecutionOutil
 
 PAQUETS_OUTILS = ("langchain", "langgraph")
@@ -449,8 +450,14 @@ def execution(
         site.connus = complet and not filtre.indecis
     if not site.connus:
         site.raison = (
-            "un filtre sur le nom de l'outil n'a pas pu être lu"
+            t(
+                "un filtre sur le nom de l'outil n'a pas pu être lu",
+                "a filter on the tool name could not be read",
+            )
             if filtre.indecis
-            else f"la liste d'outils d'où vient `{texte(recepteur)}` n'a pas pu être lue en entier"
+            else t(
+                f"la liste d'outils d'où vient `{texte(recepteur)}` n'a pas pu être lue en entier",
+                f"the tool list that `{texte(recepteur)}` comes from could not be read in full",
+            )
         )
     return site

@@ -17,6 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from lgpact.catalogue import BLOQUANT
+from lgpact.langue import t
 from lgpact.modele import Endroit, Projet
 from lgpact.regles import Constat, constat
 
@@ -135,8 +136,11 @@ def verifier(projet: Projet, sans_reseau: bool = False) -> list[Constat]:
             return [
                 constat(
                     "LGA501",
-                    "Non vérifié : les versions de langchain*/langgraph* ne sont pas épinglées "
-                    "(aucun lockfile lisible).",
+                    t(
+                        "Non vérifié : les versions de langchain*/langgraph* ne sont pas épinglées "
+                        "(aucun lockfile lisible).",
+                        "Not checked: langchain*/langgraph* versions are not pinned (no readable lockfile).",
+                    ),
                     Endroit(projet.fichiers_dependances[0]),
                     verifie=False,
                 )
@@ -147,8 +151,12 @@ def verifier(projet: Projet, sans_reseau: bool = False) -> list[Constat]:
         return [
             constat(
                 "LGA501",
-                f"Non vérifié : audit des dépendances désactivé (--sans-reseau), "
-                f"{len(versions)} paquet(s) langchain*/langgraph* non contrôlé(s).",
+                t(
+                    f"Non vérifié : audit des dépendances désactivé (--sans-reseau), "
+                    f"{len(versions)} paquet(s) langchain*/langgraph* non contrôlé(s).",
+                    f"Not checked: dependency audit turned off (--no-network), "
+                    f"{len(versions)} langchain*/langgraph* package(s) not checked.",
+                ),
                 endroit,
                 verifie=False,
             )
@@ -158,7 +166,10 @@ def verifier(projet: Projet, sans_reseau: bool = False) -> list[Constat]:
         return [
             constat(
                 "LGA501",
-                "Non vérifié : pip-audit n'est pas installé (`pip install lgpact[deps]`).",
+                t(
+                    "Non vérifié : pip-audit n'est pas installé (`pip install lgpact[deps]`).",
+                    "Not checked: pip-audit is not installed (`pip install lgpact[deps]`).",
+                ),
                 endroit,
                 verifie=False,
             )
@@ -187,7 +198,10 @@ def verifier(projet: Projet, sans_reseau: bool = False) -> list[Constat]:
         return [
             constat(
                 "LGA501",
-                f"Non vérifié : pip-audit n'a pas abouti ({erreur.__class__.__name__}).",
+                t(
+                    f"Non vérifié : pip-audit n'a pas abouti ({erreur.__class__.__name__}).",
+                    f"Not checked: pip-audit did not finish ({erreur.__class__.__name__}).",
+                ),
                 endroit,
                 verifie=False,
             )
@@ -197,10 +211,18 @@ def verifier(projet: Projet, sans_reseau: bool = False) -> list[Constat]:
     try:
         rapport = json.loads(resultat.stdout)
     except json.JSONDecodeError:
-        message = (resultat.stderr or "sortie illisible").strip().splitlines()[-1:] or ["?"]
+        message = (resultat.stderr or t("sortie illisible", "unreadable output")).strip().splitlines()[
+            -1:
+        ] or ["?"]
         return [
             constat(
-                "LGA501", f"Non vérifié : pip-audit a échoué ({message[0][:160]}).", endroit, verifie=False
+                "LGA501",
+                t(
+                    f"Non vérifié : pip-audit a échoué ({message[0][:160]}).",
+                    f"Not checked: pip-audit failed ({message[0][:160]}).",
+                ),
+                endroit,
+                verifie=False,
             )
         ]
     constats: list[Constat] = []
@@ -233,13 +255,19 @@ def verifier(projet: Projet, sans_reseau: bool = False) -> list[Constat]:
             )
         pire = max((a["gravite"] for a in avis), key=lambda g: ordre.get(g, 0))
         correctifs = sorted({v for a in avis for v in a["corrige_dans"]}, key=_cle_version)
-        cible = correctifs[-1] if correctifs else "aucune version corrigée connue"
+        cible = (
+            correctifs[-1] if correctifs else t("aucune version corrigée connue", "no known fixed version")
+        )
         liste = ", ".join(f"{a['id']} ({a['gravite'].lower() or '?'})" for a in avis[:6])
-        suite = f" et {len(avis) - 6} autre(s)" if len(avis) > 6 else ""
+        suite = t(f" et {len(avis) - 6} autre(s)", f" and {len(avis) - 6} more") if len(avis) > 6 else ""
         c = constat(
             "LGA501",
-            f"{dep['name']} {dep['version']} : {len(avis)} avis de sécurité ({liste}{suite}) ; "
-            f"version qui les corrige tous : {cible}.",
+            t(
+                f"{dep['name']} {dep['version']} : {len(avis)} avis de sécurité ({liste}{suite}) ; "
+                f"version qui les corrige tous : {cible}.",
+                f"{dep['name']} {dep['version']}: {len(avis)} security advisory(ies) ({liste}{suite}); "
+                f"version that fixes them all: {cible}.",
+            ),
             endroit,
             paquet=dep["name"],
             version=dep["version"],

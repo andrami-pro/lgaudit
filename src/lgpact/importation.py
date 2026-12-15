@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from lgpact.langue import t
 from lgpact.modele import Arete, Projet
 
 SCRIPT = r"""
@@ -75,7 +76,12 @@ def completer(projet: Projet, racine: Path, python: str | None) -> list[str]:
     limites: list[str] = []
     a_lire = cibles(projet, racine)
     if not a_lire:
-        return ["--import : aucun graphe compilé au niveau module ni dans langgraph.json ; rien à importer."]
+        return [
+            t(
+                "--import : aucun graphe compilé au niveau module ni dans langgraph.json ; rien à importer.",
+                "--import: no compiled graph at module level or in langgraph.json; nothing to import.",
+            )
+        ]
     interpreteur = python or next(
         (str(p) for p in (racine / ".venv/bin/python", racine / "venv/bin/python") if p.exists()),
         sys.executable,
@@ -90,10 +96,20 @@ def completer(projet: Projet, racine: Path, python: str | None) -> list[str]:
         )
         lus = json.loads(resultat.stdout.strip().splitlines()[-1])
     except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError, IndexError) as erreur:
-        return [f"--import : échec de l'import ({erreur.__class__.__name__})."]
+        return [
+            t(
+                f"--import : échec de l'import ({erreur.__class__.__name__}).",
+                f"--import: import failed ({erreur.__class__.__name__}).",
+            )
+        ]
     for lu in lus:
         if "erreur" in lu:
-            limites.append(f"--import : {lu['fichier']}:{lu['variable']} non importé ({lu['erreur'][:160]}).")
+            limites.append(
+                t(
+                    f"--import : {lu['fichier']}:{lu['variable']} non importé ({lu['erreur'][:160]}).",
+                    f"--import: {lu['fichier']}:{lu['variable']} not imported ({lu['erreur'][:160]}).",
+                )
+            )
             continue
         graphes = [g for g in projet.graphes if g.fichier == lu["fichier"] and not g.sous_graphe] or [
             g for g in projet.graphes if g.fichier == lu["fichier"]
@@ -118,8 +134,16 @@ def completer(projet: Projet, racine: Path, python: str | None) -> list[str]:
         manquants = [n for n in lu["noeuds"] if n not in g.noeuds and not n.startswith("__")]
         if manquants:
             limites.append(
-                f"--import : {g.nom} a des nœuds que la lecture statique n'a pas vus : {', '.join(manquants)}."
+                t(
+                    f"--import : {g.nom} a des nœuds que la lecture statique n'a pas vus : {', '.join(manquants)}.",
+                    f"--import: {g.nom} has nodes that static reading missed: {', '.join(manquants)}.",
+                )
             )
         g.inconnu = g.inconnu and bool(manquants)
-        limites.append(f"--import : {g.nom} complété par le graphe compilé ({ajoutees} arête(s) ajoutée(s)).")
+        limites.append(
+            t(
+                f"--import : {g.nom} complété par le graphe compilé ({ajoutees} arête(s) ajoutée(s)).",
+                f"--import: {g.nom} completed from the compiled graph ({ajoutees} edge(s) added).",
+            )
+        )
     return limites

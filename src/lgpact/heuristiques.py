@@ -10,6 +10,25 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from lgpact.langue import t
+
+# Les catégories restent des valeurs machine (JSON) ; ce libellé ne sert qu'aux messages.
+LIBELLES_EN = {
+    "journal": "log",
+    "paiement": "payment",
+    "envoi": "send",
+    "memoire": "memory",
+    "requete": "query",
+    "outil": "tool",
+    "ecriture": "write",
+    "contrat": "contract",
+}
+
+
+def libelle_categorie(categorie: str) -> str:
+    """La catégorie d'un effet telle qu'un message l'affiche : la valeur brute en français."""
+    return t(categorie, LIBELLES_EN.get(categorie, categorie))
+
 
 def sans_accents(texte: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", texte) if unicodedata.category(c) != "Mn")

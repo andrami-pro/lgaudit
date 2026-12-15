@@ -1,4 +1,7 @@
-"""Les rapports : terminal, Markdown en français (avec diagramme Mermaid), JSON stable, SARIF."""
+"""Les rapports : terminal, Markdown (avec diagramme Mermaid), JSON stable, SARIF.
+
+Les textes pour les humains suivent la langue active ; les clés JSON et les valeurs machine, jamais.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +11,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from lgpact import __version__
-from lgpact.catalogue import AVERTISSEMENT, BLOQUANT, FAMILLES, PAR_CODE, REGLES
+from lgpact.catalogue import AVERTISSEMENT, BLOQUANT, PAR_CODE, REGLES
+from lgpact.catalogue import familles as familles_actives
+from lgpact.langue import t
 from lgpact.modele import END, START, Graphe, Projet
 from lgpact.regles import Constat, porte_fermee
 
@@ -71,20 +76,38 @@ class Resultat:
         """La phrase qui suit « Porte ouverte : » ou « Porte fermée : »."""
         n = self.compte()
         if self.mode != "comparaison":
-            bloquants = f"{n['bloquants']} constat(s) bloquant(s)" if self.fermee else "0 constat bloquant"
-            return f"{bloquants}, {n['avertissements']} avertissement(s), {n['derogations']} dérogation(s)."
+            if self.fermee:
+                bloquants = t(
+                    f"{n['bloquants']} constat(s) bloquant(s)", f"{n['bloquants']} blocking finding(s)"
+                )
+            else:
+                bloquants = t("0 constat bloquant", "0 blocking findings")
+            return t(
+                f"{bloquants}, {n['avertissements']} avertissement(s), {n['derogations']} dérogation(s).",
+                f"{bloquants}, {n['avertissements']} warning(s), {n['derogations']} waiver(s).",
+            )
         neufs, vieux = self.compte_de(self.nouveaux), self.compte_de(self.herites)
-        dette = (
+        dette = t(
             f"{vieux['bloquants']} bloquant(s), {vieux['avertissements']} avertissement(s), "
-            f"{vieux['derogations']} dérogation(s)"
+            f"{vieux['derogations']} dérogation(s)",
+            f"{vieux['bloquants']} blocking, {vieux['avertissements']} warning(s), "
+            f"{vieux['derogations']} waiver(s)",
         )
-        nouveaux = (
+        nouveaux = t(
             f"{neufs['bloquants']} constat(s) bloquant(s) nouveau(x), {neufs['avertissements']} "
-            f"avertissement(s) nouveau(x), {neufs['derogations']} dérogation(s) nouvelle(s)"
+            f"avertissement(s) nouveau(x), {neufs['derogations']} dérogation(s) nouvelle(s)",
+            f"{neufs['bloquants']} new blocking finding(s), {neufs['avertissements']} new warning(s), "
+            f"{neufs['derogations']} new waiver(s)",
         )
         if self.sur_nouveaux:
-            return f"{nouveaux} ; hérités de {self.base} (ne ferment pas cette porte) : {dette}."
-        return f"{nouveaux} ; hérités de {self.base} (comptés, --gate all) : {dette}."
+            return t(
+                f"{nouveaux} ; hérités de {self.base} (ne ferment pas cette porte) : {dette}.",
+                f"{nouveaux}; inherited from {self.base} (they do not close this gate): {dette}.",
+            )
+        return t(
+            f"{nouveaux} ; hérités de {self.base} (comptés, --gate all) : {dette}.",
+            f"{nouveaux}; inherited from {self.base} (counted, --gate all): {dette}.",
+        )
 
     def compte(self) -> dict[str, int]:
         return {
@@ -103,11 +126,31 @@ class Resultat:
     def reserve(self) -> str:
         """À dire à côté de l'état de la porte : une porte ouverte sur un audit partiel n'est pas un vert."""
         n = self.non_audites
-        return f"audit partiel, {n} partie(s) du projet non auditée(s) (LGA003)" if n else ""
+        if not n:
+            return ""
+        return t(
+            f"audit partiel, {n} partie(s) du projet non auditée(s) (LGA003)",
+            f"partial audit, {n} part(s) of the project not audited (LGA003)",
+        )
 
 
 def endroit_texte(c: Constat) -> str:
     return c.endroit.texte()
+
+
+# Le genre de checkpointer est une valeur machine (JSON) ; le Markdown l'affiche dans la langue active.
+CHECKPOINTERS_EN = {
+    "absent": "none",
+    "memoire": "in memory",
+    "persistant": "persistent",
+    "plateforme": "platform",
+    "herite": "inherited",
+    "inconnu": "unknown",
+}
+
+
+def genre_checkpointer(genre: str) -> str:
+    return t(genre, CHECKPOINTERS_EN.get(genre, genre))
 
 
 # =========================================================================== terminal
@@ -122,13 +165,20 @@ def terminal(r: Resultat) -> str:
 
     tampon = StringIO()
     console = Console(file=tampon, force_terminal=False, width=110, highlight=False, soft_wrap=False)
-    titre = "Comparaison" if r.mode == "comparaison" else "Audit"
+    if r.mode == "comparaison":
+        titre = t(f"Comparaison de {r.nom}", f"Comparison of {r.nom}")
+    else:
+        titre = t(f"Audit de {r.nom}", f"Audit of {r.nom}")
     console.print(
-        f"[bold]lgpact {__version__}[/] · {titre} de {r.nom} · révision {r.revision}"
+        f"[bold]lgpact {__version__}[/] · {titre} · {t('révision', 'revision')} {r.revision}"
         + (f" (base {r.base})" if r.base else "")
     )
+    graphes, fichiers = len(r.projet.graphes), len(r.projet.fichiers_python)
     console.print(
-        f"{len(r.projet.graphes)} graphe(s) lu(s) dans {len(r.projet.fichiers_python)} fichier(s) Python\n"
+        t(
+            f"{graphes} graphe(s) lu(s) dans {fichiers} fichier(s) Python\n",
+            f"{graphes} graph(s) read in {fichiers} Python file(s)\n",
+        )
     )
     comparaison = r.mode == "comparaison"
     familles: dict[str, Counter] = defaultdict(Counter)
@@ -136,11 +186,11 @@ def terminal(r: Resultat) -> str:
         cle = "derogation" if c.derogation else c.gravite
         familles[PAR_CODE[c.code].famille][cle] += 1
     table = Table(title=None, show_edge=False, pad_edge=False)
-    table.add_column("Famille")
-    table.add_column("Bloquants", justify="right")
-    table.add_column("Avertissements", justify="right")
-    table.add_column("Dérogations", justify="right")
-    for _code_famille, famille in FAMILLES.items():
+    table.add_column(t("Famille", "Family"))
+    table.add_column(t("Bloquants", "Blocking"), justify="right")
+    table.add_column(t("Avertissements", "Warnings"), justify="right")
+    table.add_column(t("Dérogations", "Waivers"), justify="right")
+    for _code_famille, famille in familles_actives().items():
         compte = familles.get(famille)
         if compte:
             table.add_row(
@@ -148,45 +198,64 @@ def terminal(r: Resultat) -> str:
             )
     if r.constats:
         if comparaison:
-            console.print("Tous les constats de la révision comparée, nouveaux et hérités :")
+            console.print(
+                t(
+                    "Tous les constats de la révision comparée, nouveaux et hérités :",
+                    "All findings in the head revision, new and inherited:",
+                )
+            )
         console.print(table)
         console.print()
     for c in r.nouveaux if comparaison else r.constats:
         if c.derogation:
-            etiquette = "[dim]DÉROGATION[/]"
+            etiquette = t("[dim]DÉROGATION[/]", "[dim]WAIVED[/]")
         elif c.gravite == BLOQUANT:
-            etiquette = "[bold red]BLOQUANT[/]"
+            etiquette = t("[bold red]BLOQUANT[/]", "[bold red]BLOCKING[/]")
         else:
-            etiquette = "[yellow]AVERTISSEMENT[/]"
+            etiquette = t("[yellow]AVERTISSEMENT[/]", "[yellow]WARNING[/]")
         console.print(f"{etiquette} [bold]{c.code}[/] {PAR_CODE[c.code].titre}")
         console.print(f"  {endroit_texte(c)}")
         console.print(f"  {c.message}", markup=False)
         if c.derogation:
-            console.print(f"  Dérogation : {c.derogation.justification}", markup=False)
+            console.print(t("  Dérogation : ", "  Waiver: ") + c.derogation.justification, markup=False)
         else:
-            console.print(f"  Correction : {c.correction}", markup=False)
+            console.print(t("  Correction : ", "  Fix: ") + c.correction, markup=False)
     if comparaison and r.herites:
         console.print(
-            f"\n[bold]Hérités de {r.base}[/] : {len(r.herites)} constat(s) déjà présent(s) dans la révision de "
-            "référence, résumés par règle (détail : `lgpact check`)",
+            t(
+                f"\n[bold]Hérités de {r.base}[/] : {len(r.herites)} constat(s) déjà présent(s) dans la "
+                "révision de référence, résumés par règle (détail : `lgpact check`)",
+                f"\n[bold]Inherited from {r.base}[/]: {len(r.herites)} finding(s) already in the base "
+                "revision, summarized by rule (details: `lgpact check`)",
+            ),
             soft_wrap=True,
         )
+        noms = (
+            ("bloquants", t("bloquant(s)", "blocking")),
+            ("avertissements", t("avertissement(s)", "warning(s)")),
+            ("derogations", t("dérogation(s)", "waiver(s)")),
+        )
         for code, n in r.herites_par_regle():
-            parties = [
-                f"{n[cle]} {nom}"
-                for cle, nom in (
-                    ("bloquants", "bloquant(s)"),
-                    ("avertissements", "avertissement(s)"),
-                    ("derogations", "dérogation(s)"),
-                )
-                if n[cle]
-            ]
-            console.print(f"  HÉRITÉ {code} {PAR_CODE[code].titre} : {', '.join(parties)}", markup=False)
+            parties = ", ".join(f"{n[cle]} {nom}" for cle, nom in noms if n[cle])
+            console.print(
+                t(
+                    f"  HÉRITÉ {code} {PAR_CODE[code].titre} : {parties}",
+                    f"  INHERITED {code} {PAR_CODE[code].titre}: {parties}",
+                ),
+                markup=False,
+            )
     for limite in r.limites:
-        console.print(f"[dim]Limite : {limite}[/]")
-    reserve = f" [bold yellow]Attention[/] : {r.reserve()}." if r.reserve() else ""
-    etat = "[bold red]Porte fermée[/]" if r.fermee else "[bold green]Porte ouverte[/]"
-    console.print(f"\n{etat} : {escape(r.bilan())}{reserve}", soft_wrap=True)
+        console.print(t("[dim]Limite : ", "[dim]Limitation: ") + f"{escape(limite)}[/]")
+    reserve = (
+        t(" [bold yellow]Attention[/] : ", " [bold yellow]Caution[/]: ") + f"{r.reserve()}."
+        if r.reserve()
+        else ""
+    )
+    if r.fermee:
+        etat = t("[bold red]Porte fermée[/] : ", "[bold red]Gate closed[/]: ")
+    else:
+        etat = t("[bold green]Porte ouverte[/] : ", "[bold green]Gate open[/]: ")
+    console.print(f"\n{etat}{escape(r.bilan())}{reserve}", soft_wrap=True)
     return tampon.getvalue()
 
 
@@ -254,83 +323,136 @@ def mermaid(g: Graphe, constats: list[Constat]) -> str:
 
 
 def markdown(r: Resultat) -> str:
-    porte = "**fermée**" if r.fermee else "**ouverte**"
+    porte = t("**fermée**", "**closed**") if r.fermee else t("**ouverte**", "**open**")
     comparaison = r.mode == "comparaison"
+    genre = t("comparaison de deux versions", "comparison of two revisions") if comparaison else "audit"
     sortie = [
-        f"# Rapport lgpact : {r.nom}",
+        t(f"# Rapport lgpact : {r.nom}", f"# lgpact report: {r.nom}"),
         "",
         "| | |",
         "|---|---|",
-        f"| Projet | `{r.nom}` |",
-        f"| Révision | `{r.revision}`" + (f" comparée à `{r.base}`" if r.base else "") + " |",
+        t(f"| Projet | `{r.nom}` |", f"| Project | `{r.nom}` |"),
+        t(f"| Révision | `{r.revision}`", f"| Revision | `{r.revision}`")
+        + (t(f" comparée à `{r.base}`", f" compared with `{r.base}`") if r.base else "")
+        + " |",
         f"| Date | {r.date} |",
-        f"| Type | {'comparaison de deux versions' if r.mode == 'comparaison' else 'audit'} |",
-        f"| Porte | {porte} : {r.bilan().rstrip('.')}" + (f" · {r.reserve()}" if r.reserve() else "") + " |",
-        f"| Outil | lgpact {__version__}, règles déterministes, code lu sans être exécuté |",
+        f"| Type | {genre} |",
+        t("| Porte | ", "| Gate | ")
+        + t(f"{porte} : ", f"{porte}: ")
+        + r.bilan().rstrip(".")
+        + (f" · {r.reserve()}" if r.reserve() else "")
+        + " |",
+        t(
+            f"| Outil | lgpact {__version__}, règles déterministes, code lu sans être exécuté |",
+            f"| Tool | lgpact {__version__}, deterministic rules, code read without being run |",
+        ),
         "",
-        "## En bref",
+        t("## En bref", "## Summary"),
         "",
     ]
     familles: dict[str, Counter] = defaultdict(Counter)
     for c in r.constats:
         familles[PAR_CODE[c.code].famille]["derogation" if c.derogation else c.gravite] += 1
     if comparaison:
-        sortie += ["Tous les constats de la révision comparée, nouveaux et hérités :", ""]
-    sortie += ["| Famille | Bloquants | Avertissements | Dérogations |", "|---|---:|---:|---:|"]
-    for famille in FAMILLES.values():
-        if famille in {"configuration", "contrat"} and not familles.get(famille):
+        sortie += [
+            t(
+                "Tous les constats de la révision comparée, nouveaux et hérités :",
+                "All findings in the head revision, new and inherited:",
+            ),
+            "",
+        ]
+    sortie += [
+        t(
+            "| Famille | Bloquants | Avertissements | Dérogations |",
+            "| Family | Blocking | Warnings | Waivers |",
+        ),
+        "|---|---:|---:|---:|",
+    ]
+    for chiffre, famille in familles_actives().items():
+        # Configuration (LGA0xx) et contrat (LGA7xx) n'apparaissent que s'ils ont des constats.
+        if chiffre in {"0", "7"} and not familles.get(famille):
             continue
         cpt = familles.get(famille, Counter())
         sortie.append(f"| {famille} | {cpt[BLOQUANT]} | {cpt[AVERTISSEMENT]} | {cpt['derogation']} |")
+    graphes, fichiers = len(r.projet.graphes), len(r.projet.fichiers_python)
     sortie += [
         "",
-        f"Graphes lus : {len(r.projet.graphes)} · fichiers Python : {len(r.projet.fichiers_python)}",
+        t(
+            f"Graphes lus : {graphes} · fichiers Python : {fichiers}",
+            f"Graphs read: {graphes} · Python files: {fichiers}",
+        ),
         "",
     ]
 
     # ------------------------------------------------------------ équipe technique
-    sortie += ["## Pour l'équipe technique", ""]
+    sortie += [t("## Pour l'équipe technique", "## For the engineering team"), ""]
     actifs = [c for c in r.constats if not c.derogation]
     # Dans une comparaison, le détail va aux constats que le changement introduit ; l'hérité est résumé.
     detailles = [c for c in actifs if c.origine != "herite"] if comparaison else actifs
     if comparaison:
         sortie += [
-            f"Chaque constat est comparé à la révision de référence `{r.base}` : **nouveau** s'il "
-            "n'y existait pas (ou n'y bloquait pas), **hérité** s'il y était déjà, au même endroit "
-            "(règle, fichier, nœud, clé ou appel ; le numéro de ligne ne compte pas). "
+            t(
+                f"Chaque constat est comparé à la révision de référence `{r.base}` : **nouveau** s'il "
+                "n'y existait pas (ou n'y bloquait pas), **hérité** s'il y était déjà, au même endroit "
+                "(règle, fichier, nœud, clé ou appel ; le numéro de ligne ne compte pas). ",
+                f"Each finding is compared with the base revision `{r.base}`: **new** if it was not "
+                "there (or did not block there), **inherited** if it was already there, at the same place "
+                "(rule, file, node, key or call; the line number does not count). ",
+            )
             + (
-                "La porte ne se ferme que pour un constat bloquant nouveau."
+                t(
+                    "La porte ne se ferme que pour un constat bloquant nouveau.",
+                    "Only a new blocking finding closes the gate.",
+                )
                 if r.sur_nouveaux
-                else "Avec `--gate all`, tout constat bloquant ferme la porte, hérité ou non."
+                else t(
+                    "Avec `--gate all`, tout constat bloquant ferme la porte, hérité ou non.",
+                    "With `--gate all`, any blocking finding closes the gate, inherited or not.",
+                )
             ),
             "",
         ]
     if not detailles:
-        sortie += ["Aucun constat nouveau." if comparaison else "Aucun constat.", ""]
-    nouveaux = " nouveaux" if comparaison else ""
-    for gravite, titre in ((BLOQUANT, "Bloquants"), (AVERTISSEMENT, "Avertissements")):
+        if comparaison:
+            sortie += [t("Aucun constat nouveau.", "No new findings."), ""]
+        else:
+            sortie += [t("Aucun constat.", "No findings."), ""]
+    groupes = (
+        (BLOQUANT, t("Bloquants", "Blocking"), t("Bloquants nouveaux", "New blocking")),
+        (AVERTISSEMENT, t("Avertissements", "Warnings"), t("Avertissements nouveaux", "New warnings")),
+    )
+    for gravite, titre, titre_nouveaux in groupes:
         groupe = [c for c in detailles if c.gravite == gravite]
         if not groupe:
             continue
-        sortie += [f"### {titre}{nouveaux} ({len(groupe)})", ""]
+        sortie += [f"### {titre_nouveaux if comparaison else titre} ({len(groupe)})", ""]
         for c in groupe:
             regle = PAR_CODE[c.code]
             sortie += [
                 f"#### {c.code} · {regle.titre}",
                 "",
-                f"- **Endroit** : `{endroit_texte(c)}`",
-                f"- **Constat** : {c.message}",
-                f"- **Pourquoi** : {regle.courte}",
-                f"- **Correction** : {c.correction}",
+                t(f"- **Endroit** : `{endroit_texte(c)}`", f"- **Location**: `{endroit_texte(c)}`"),
+                t(f"- **Constat** : {c.message}", f"- **Finding**: {c.message}"),
+                t(f"- **Pourquoi** : {regle.courte}", f"- **Why**: {regle.courte}"),
+                t(f"- **Correction** : {c.correction}", f"- **Fix**: {c.correction}"),
                 "",
             ]
     if comparaison and r.herites:
         sortie += [
-            f"### Hérités de `{r.base}` ({len(r.herites)})",
+            t(
+                f"### Hérités de `{r.base}` ({len(r.herites)})",
+                f"### Inherited from `{r.base}` ({len(r.herites)})",
+            ),
             "",
-            "Déjà présents dans la révision de référence, résumés par règle. `lgpact check` en donne le détail.",
+            t(
+                "Déjà présents dans la révision de référence, résumés par règle. `lgpact check` en donne le détail.",
+                "Already in the base revision, summarized by rule. `lgpact check` gives the details.",
+            ),
             "",
-            "| Règle | Titre | Bloquants | Avertissements | Dérogations |",
+            t(
+                "| Règle | Titre | Bloquants | Avertissements | Dérogations |",
+                "| Rule | Title | Blocking | Warnings | Waivers |",
+            ),
             "|---|---|---:|---:|---:|",
         ]
         for code, n in r.herites_par_regle():
@@ -342,9 +464,12 @@ def markdown(r: Resultat) -> str:
     derogees = [c for c in r.constats if c.derogation]
     if derogees:
         sortie += [
-            "### Dérogations appliquées",
+            t("### Dérogations appliquées", "### Waivers applied"),
             "",
-            "| Règle | Endroit | Justification | Auteur | Date |",
+            t(
+                "| Règle | Endroit | Justification | Auteur | Date |",
+                "| Rule | Location | Justification | Author | Date |",
+            ),
             "|---|---|---|---|---|",
         ]
         for c in derogees:
@@ -361,78 +486,132 @@ def markdown(r: Resultat) -> str:
     if comparaison and a_migrer:
         commande = f"lgpact migrate --base {r.base}" + (f" --head {r.tete}" if r.tete else "")
         sortie += [
-            "## Migration proposée",
+            t("## Migration proposée", "## Proposed migration"),
             "",
-            f"{' et '.join(a_migrer)} se corrigent sans rien retirer : garder l'ancien nœud ou l'ancienne clé "
-            f"le temps que les fils en cours se terminent. `{commande}` écrit ce changement (fragment Python "
-            "dans la syntaxe du fichier, dérogation à coller, clé à redéclarer), sans modifier le projet.",
+            t(
+                f"{' et '.join(a_migrer)} se corrigent sans rien retirer : garder l'ancien nœud ou l'ancienne "
+                f"clé le temps que les fils en cours se terminent. `{commande}` écrit ce changement (fragment "
+                "Python dans la syntaxe du fichier, dérogation à coller, clé à redéclarer), sans modifier le "
+                "projet.",
+                f"{' and '.join(a_migrer)} can be fixed without removing anything: keep the old node or the old "
+                f"state key until running threads finish. `{commande}` writes this change (a Python snippet in "
+                "the file's own style, a waiver to paste, a key to declare again) without touching the "
+                "project.",
+            ),
             "",
         ]
 
     # ------------------------------------------------------------ PO et DPO
-    sortie += ["## Pour le PO et le DPO", ""]
+    sortie += [t("## Pour le PO et le DPO", "## For the product owner and the DPO"), ""]
     sortie += [
-        "Cette partie résume les risques sans jargon. Chaque point renvoie à un code de règle que "
-        "l'équipe technique retrouve plus haut.",
+        t(
+            "Cette partie résume les risques sans jargon. Chaque point renvoie à un code de règle que "
+            "l'équipe technique retrouve plus haut.",
+            "This section sums up the risks in plain words. Each point gives a rule code the engineering "
+            "team can find above.",
+        ),
         "",
     ]
+
+    def point(code: str, nombre: int) -> str:
+        return t(
+            f"- {PAR_CODE[code].pour_po} ({code}, {nombre} endroit(s))",
+            f"- {PAR_CODE[code].pour_po} ({code}, {nombre} place(s))",
+        )
+
     bloquants = [c for c in actifs if c.gravite == BLOQUANT]
     if r.sur_nouveaux:
         dette = [c for c in bloquants if c.origine == "herite"]
         bloquants = [c for c in bloquants if c.origine != "herite"]
-        sortie += ["### Ce que ce changement introduit et qui bloque", ""]
+        sortie += [
+            t("### Ce que ce changement introduit et qui bloque", "### What this change adds that blocks"),
+            "",
+        ]
     else:
         dette = []
-        sortie += ["### Ce qui bloque la mise en production", ""]
+        sortie += [t("### Ce qui bloque la mise en production", "### What blocks the release"), ""]
     if bloquants:
         for code, nombre in Counter(c.code for c in bloquants).items():
-            sortie.append(f"- {PAR_CODE[code].pour_po} ({code}, {nombre} endroit(s))")
+            sortie.append(point(code, nombre))
     else:
-        sortie.append("- Rien : aucune règle bloquante n'est enfreinte.")
+        sortie.append(
+            t("- Rien : aucune règle bloquante n'est enfreinte.", "- Nothing: no blocking rule is broken.")
+        )
     sortie.append("")
     if dette:
         sortie += [
-            "### Ce qui bloquait déjà avant ce changement",
+            t("### Ce qui bloquait déjà avant ce changement", "### What already blocked before this change"),
             "",
-            "Ces points existaient dans la version de référence. Ils ne ferment pas la porte de ce "
-            "changement, mais ils bloquent toujours la mise en production (`lgpact check`).",
+            t(
+                "Ces points existaient dans la version de référence. Ils ne ferment pas la porte de ce "
+                "changement, mais ils bloquent toujours la mise en production (`lgpact check`).",
+                "These points were already in the base version. They do not close the gate for this "
+                "change, but they still block the release (`lgpact check`).",
+            ),
             "",
         ]
         for code, nombre in Counter(c.code for c in dette).items():
-            sortie.append(f"- {PAR_CODE[code].pour_po} ({code}, {nombre} endroit(s))")
+            sortie.append(point(code, nombre))
         sortie.append("")
     rgpd = [c for c in actifs if c.code.startswith("LGA3")]
-    sortie += ["### Données personnelles (RGPD)", ""]
+    sortie += [t("### Données personnelles (RGPD)", "### Personal data (GDPR)"), ""]
     if rgpd:
         for code, nombre in Counter(c.code for c in rgpd).items():
-            sortie.append(f"- {PAR_CODE[code].pour_po} ({code}, {nombre} endroit(s))")
+            sortie.append(point(code, nombre))
     else:
-        sortie.append("- Aucun risque relevé par les règles de lgpact sur les données personnelles.")
+        sortie.append(
+            t(
+                "- Aucun risque relevé par les règles de lgpact sur les données personnelles.",
+                "- lgpact's rules found no risk to personal data.",
+            )
+        )
     sortie += [
-        "- Ces règles lisent les noms de clés, la persistance et la configuration des traces ; elles ne "
-        "remplacent pas une analyse d'impact (AIPD) ni la revue du registre de traitements.",
+        t(
+            "- Ces règles lisent les noms de clés, la persistance et la configuration des traces ; elles ne "
+            "remplacent pas une analyse d'impact (AIPD) ni la revue du registre de traitements.",
+            "- These rules read key names, persistence and tracing settings. They do not replace a data "
+            "protection impact assessment (DPIA) or a review of the record of processing activities.",
+        ),
         "",
     ]
     tracabilite = [
         c for c in actifs if c.code in {"LGA201", "LGA202", "LGA204", "LGA601", "LGA602", "LGA603"}
     ]
-    sortie += ["### Contrôle humain, qualité et traçabilité", ""]
+    sortie += [
+        t("### Contrôle humain, qualité et traçabilité", "### Human oversight, quality and traceability"),
+        "",
+    ]
     if tracabilite:
         for code, nombre in Counter(c.code for c in tracabilite).items():
-            sortie.append(f"- {PAR_CODE[code].pour_po} ({code}, {nombre} endroit(s))")
+            sortie.append(point(code, nombre))
     else:
-        sortie.append("- Validation humaine, évaluations et traces : rien à signaler.")
+        sortie.append(
+            t(
+                "- Validation humaine, évaluations et traces : rien à signaler.",
+                "- Human approval, evals and traces: nothing to report.",
+            )
+        )
     sortie.append("")
     autres = [c for c in actifs if c.gravite == AVERTISSEMENT and c not in rgpd and c not in tracabilite]
     if autres:
-        sortie += ["### Points d'attention (n'empêchent pas la mise en production)", ""]
+        sortie += [
+            t(
+                "### Points d'attention (n'empêchent pas la mise en production)",
+                "### Points to watch (they do not block the release)",
+            ),
+            "",
+        ]
         for code, nombre in Counter(c.code for c in autres).items():
-            sortie.append(f"- {PAR_CODE[code].pour_po} ({code}, {nombre} endroit(s))")
+            sortie.append(point(code, nombre))
         sortie.append("")
     if derogees:
         sortie += [
-            f"Exceptions décidées par l'équipe et justifiées par écrit : {len(derogees)} "
-            "(détail dans « Dérogations appliquées »).",
+            t(
+                f"Exceptions décidées par l'équipe et justifiées par écrit : {len(derogees)} "
+                "(détail dans « Dérogations appliquées »).",
+                f"Exceptions the team decided and justified in writing: {len(derogees)} "
+                "(details under “Waivers applied”).",
+            ),
             "",
         ]
 
@@ -440,22 +619,29 @@ def markdown(r: Resultat) -> str:
     principaux = [g for g in r.projet.graphes if g.noeuds]
     if principaux:
         sortie += [
-            "## Graphes",
+            t("## Graphes", "## Graphs"),
             "",
-            "Nœuds en rouge : constat bloquant ; en orange : avertissement ; "
-            "hexagone : le nœud peut interrompre (validation humaine) ; flèches pointillées : routage "
-            "conditionnel.",
+            t(
+                "Nœuds en rouge : constat bloquant ; en orange : avertissement ; "
+                "hexagone : le nœud peut interrompre (validation humaine) ; flèches pointillées : routage "
+                "conditionnel.",
+                "Red nodes: blocking finding. Orange: warning. Hexagon: the node can interrupt "
+                "(human approval). Dotted arrows: conditional routing.",
+            ),
             "",
         ]
         for g in principaux:
             cp = g.checkpointer
+            etat, cles = (g.etat.nom, len(g.etat.cles)) if g.etat else ("?", "?")
             sortie += [
                 f"### {g.nom}",
                 "",
-                f"`{g.fichier}:{g.ligne}` · état : `{g.etat.nom if g.etat else '?'}` "
-                f"({len(g.etat.cles) if g.etat else '?'} clés) · checkpointer : {cp.genre}"
+                t(
+                    f"`{g.fichier}:{g.ligne}` · état : `{etat}` ({cles} clés) · checkpointer : {cp.genre}",
+                    f"`{g.fichier}:{g.ligne}` · state: `{etat}` ({cles} keys) · checkpointer: {genre_checkpointer(cp.genre)}",
+                )
                 + (f" (`{cp.texte}`)" if cp.texte else "")
-                + (" · sous-graphe" if g.sous_graphe else ""),
+                + (t(" · sous-graphe", " · subgraph") if g.sous_graphe else ""),
                 "",
                 "```mermaid",
                 mermaid(g, r.constats),
@@ -464,26 +650,55 @@ def markdown(r: Resultat) -> str:
             ]
 
     # ------------------------------------------------------------ limites
-    sortie += ["## Limites de cet audit", ""]
+    sortie += [t("## Limites de cet audit", "## Limits of this audit"), ""]
     sortie.append(
-        "- Le code est lu sans être exécuté (ADR 0003) : un graphe construit de façon très dynamique "
-        "peut être incomplet. Ce qui n'est pas résolu est marqué inconnu et ne produit jamais de constat "
-        "bloquant."
+        t(
+            "- Le code est lu sans être exécuté (ADR 0003) : un graphe construit de façon très dynamique "
+            "peut être incomplet. Ce qui n'est pas résolu est marqué inconnu et ne produit jamais de "
+            "constat bloquant.",
+            "- The code is read without being run (ADR 0003): a graph built in a very dynamic way may be "
+            "incomplete. What cannot be resolved is marked unknown and never produces a blocking finding.",
+        )
     )
     sortie.append(
-        "- Les effets de bord et les données personnelles sont repérés par leur nom dans le code"
-        + (", et par le contrat de l'agent là où il se prononce." if r.contrat else ".")
+        t(
+            "- Les effets de bord et les données personnelles sont repérés par leur nom dans le code",
+            "- Side effects and personal data are spotted by their names in the code",
+        )
+        + (
+            t(
+                ", et par le contrat de l'agent là où il se prononce.",
+                ", and by the agent's contract where it says so.",
+            )
+            if r.contrat
+            else "."
+        )
     )
     for c in r.constats:
         if c.code == "LGA003" and not c.derogation:
-            sortie.append(f"- Non audité ({endroit_texte(c)}) : {c.message}")
+            sortie.append(
+                t(
+                    f"- Non audité ({endroit_texte(c)}) : {c.message}",
+                    f"- Not audited ({endroit_texte(c)}): {c.message}",
+                )
+            )
     for g in r.projet.graphes:
         if g.inconnu:
-            sortie.append(f"- `{g.nom}` : une partie des nœuds ou des arêtes n'a pas pu être résolue.")
+            sortie.append(
+                t(
+                    f"- `{g.nom}` : une partie des nœuds ou des arêtes n'a pas pu être résolue.",
+                    f"- `{g.nom}`: some nodes or edges could not be resolved.",
+                )
+            )
         if g.etat and g.etat.inconnu:
-            sortie.append(f"- `{g.nom}` : l'état `{g.etat.nom}` n'a pas pu être lu entièrement.")
+            sortie.append(
+                t(
+                    f"- `{g.nom}` : l'état `{g.etat.nom}` n'a pas pu être lu entièrement.",
+                    f"- `{g.nom}`: the state `{g.etat.nom}` could not be read in full.",
+                )
+            )
     for e in r.projet.erreurs_lecture:
-        sortie.append(f"- Fichier non lu : {e}")
+        sortie.append(t(f"- Fichier non lu : {e}", f"- File not read: {e}"))
     for limite in r.limites:
         sortie.append(f"- {limite}")
     sortie.append("")
@@ -594,7 +809,7 @@ def sarif(r: Resultat) -> str:
             "name": regle.titre,
             "shortDescription": {"text": regle.titre},
             "fullDescription": {"text": regle.longue},
-            "help": {"text": f"{regle.courte}\nCorrection : {regle.correction}"},
+            "help": {"text": f"{regle.courte}\n" + t("Correction : ", "Fix: ") + regle.correction},
             "defaultConfiguration": {"level": "error" if regle.gravite == BLOQUANT else "warning"},
             "properties": {"tags": [regle.famille]},
         }

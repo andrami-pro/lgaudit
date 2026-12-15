@@ -17,6 +17,7 @@ from pathlib import Path
 
 from lgpact.catalogue import PAR_CODE
 from lgpact.config import sans_arguments
+from lgpact.langue import t
 from lgpact.modele import END, START, Endroit, Graphe, Projet
 from lgpact.regles import Constat, constat
 
@@ -29,7 +30,8 @@ def git(racine: Path, *args: str) -> str:
     resultat = subprocess.run(["git", "-C", str(racine), *args], capture_output=True, text=False)
     if resultat.returncode != 0:
         raise ErreurGit(
-            resultat.stderr.decode("utf-8", "replace").strip() or f"git {' '.join(args)} a échoué"
+            resultat.stderr.decode("utf-8", "replace").strip()
+            or t(f"git {' '.join(args)} a échoué", f"git {' '.join(args)} failed")
         )
     return resultat.stdout.decode("utf-8", "replace")
 
@@ -154,7 +156,10 @@ def comparer(base: Projet, tete: Projet) -> list[Constat]:
             constats.append(
                 constat(
                     "LGA101",
-                    f"Le graphe « {g.nom} » a disparu : son nœud « {nom} » n'existe plus pour les fils en cours.",
+                    t(
+                        f"Le graphe « {g.nom} » a disparu : son nœud « {nom} » n'existe plus pour les fils en cours.",
+                        f"Graph “{g.nom}” was removed: its node “{nom}” no longer exists for running threads.",
+                    ),
                     Endroit(noeud.fichier, noeud.ligne, noeud=nom, graphe=g.nom),
                     revision="base",
                     graphe_base=g.ident,
@@ -193,16 +198,24 @@ def comparer_graphes(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
         for nom in sorted(set(ancien.noeuds) - set(nouveau.noeuds)):
             noeud = ancien.noeuds[nom]
             renomme = [renommes[nom]] if nom in renommes else []
-            suite = f" (renommé en « {renomme[0]} » ?)" if renomme else ""
+            suite = (
+                t(f" (renommé en « {renomme[0]} » ?)", f" (renamed to “{renomme[0]}”?)") if renomme else ""
+            )
             pause = (
-                " Des fils peuvent être en pause sur ce nœud (interruption)."
+                t(
+                    " Des fils peuvent être en pause sur ce nœud (interruption).",
+                    " Threads may be paused on this node (interrupt).",
+                )
                 if nom in ancien.interruptions
                 else ""
             )
             constats.append(
                 constat(
                     "LGA101",
-                    f"Le nœud « {nom} » a été supprimé ou renommé{suite}.{pause}",
+                    t(
+                        f"Le nœud « {nom} » a été supprimé ou renommé{suite}.{pause}",
+                        f"Node “{nom}” was removed or renamed{suite}.{pause}",
+                    ),
                     Endroit(nouveau.fichier, nouveau.ligne, noeud=nom, graphe=nouveau.nom),
                     ancien_endroit=f"{noeud.fichier}:{noeud.ligne}",
                     renomme_en=renomme[0] if renomme else "",
@@ -222,7 +235,11 @@ def comparer_graphes(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
                 constats.append(
                     constat(
                         "LGA105",
-                        f"L'arête « {source} » → « {cible} » a été retirée ; « {cible} » contient une interruption.",
+                        t(
+                            f"L'arête « {source} » → « {cible} » a été retirée ; « {cible} » contient une "
+                            "interruption.",
+                            f"Edge “{source}” → “{cible}” was removed; “{cible}” contains an interrupt.",
+                        ),
                         Endroit(nouveau.fichier, nouveau.ligne, noeud=cible, graphe=nouveau.nom),
                         source=source,
                     )
@@ -246,11 +263,18 @@ def comparer_etats(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
     for nom in sorted(set(a.cles) - set(b.cles)):
         cle = a.cles[nom]
         semblables = [x for x in ajoutees if b.cles[x].type_texte == cle.type_texte]
-        suite = f" (renommée en « {semblables[0]} » ?)" if len(semblables) == 1 else ""
+        suite = (
+            t(f" (renommée en « {semblables[0]} » ?)", f" (renamed to “{semblables[0]}”?)")
+            if len(semblables) == 1
+            else ""
+        )
         constats.append(
             constat(
                 "LGA102",
-                f"La clé d'état « {nom} » ({a.nom}) a été supprimée ou renommée{suite}.",
+                t(
+                    f"La clé d'état « {nom} » ({a.nom}) a été supprimée ou renommée{suite}.",
+                    f"State key “{nom}” ({a.nom}) was removed or renamed{suite}.",
+                ),
                 Endroit(b.fichier, b.ligne, cle=nom, graphe=nouveau.nom),
                 ancien_endroit=f"{a.fichier}:{cle.ligne}",
                 renommee_en=semblables[0] if len(semblables) == 1 else "",
@@ -263,8 +287,12 @@ def comparer_etats(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
             constats.append(
                 constat(
                     "LGA103",
-                    f"Le type de « {nom} » passe de `{avant.type_texte}` à `{apres.type_texte}` : "
-                    "des valeurs déjà sauvegardées peuvent ne plus être acceptées.",
+                    t(
+                        f"Le type de « {nom} » passe de `{avant.type_texte}` à `{apres.type_texte}` : "
+                        "des valeurs déjà sauvegardées peuvent ne plus être acceptées.",
+                        f"The type of “{nom}” changes from `{avant.type_texte}` to `{apres.type_texte}`: "
+                        "values already saved may no longer be accepted.",
+                    ),
                     endroit,
                     avant=avant.type_texte,
                     apres=apres.type_texte,
@@ -274,17 +302,23 @@ def comparer_etats(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
             constats.append(
                 constat(
                     "LGA103",
-                    f"La clé « {nom} » devient obligatoire : les fils sans cette clé échoueront.",
+                    t(
+                        f"La clé « {nom} » devient obligatoire : les fils sans cette clé échoueront.",
+                        f"Key “{nom}” becomes required: threads without this key will fail.",
+                    ),
                     endroit,
                 )
             )
         if avant.reducteur != apres.reducteur:
-            de = f"`{avant.reducteur}`" if avant.reducteur else "aucun"
-            vers = f"`{apres.reducteur}`" if apres.reducteur else "aucun"
+            de = f"`{avant.reducteur}`" if avant.reducteur else t("aucun", "none")
+            vers = f"`{apres.reducteur}`" if apres.reducteur else t("aucun", "none")
             constats.append(
                 constat(
                     "LGA104",
-                    f"Le réducteur de « {nom} » change : {de} → {vers}.",
+                    t(
+                        f"Le réducteur de « {nom} » change : {de} → {vers}.",
+                        f"The reducer of “{nom}” changes: {de} → {vers}.",
+                    ),
                     endroit,
                     avant=avant.reducteur,
                     apres=apres.reducteur,
@@ -296,8 +330,12 @@ def comparer_etats(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
                 constats.append(
                     constat(
                         "LGA103",
-                        f"La nouvelle clé « {nom} » est obligatoire et sans valeur par défaut : les "
-                        "fils en cours ne l'ont pas.",
+                        t(
+                            f"La nouvelle clé « {nom} » est obligatoire et sans valeur par défaut : les "
+                            "fils en cours ne l'ont pas.",
+                            f"New key “{nom}” is required and has no default: running threads do not "
+                            "have it.",
+                        ),
                         Endroit(b.fichier, b.cles[nom].ligne, cle=nom, graphe=nouveau.nom),
                     )
                 )

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from lgpact import heuristiques as h
 from lgpact.config import Contrat
+from lgpact.langue import t as tr
 from lgpact.modele import (
     END,
     INCONNU,
@@ -894,13 +895,21 @@ def classer_parametre(nom: str, portee: Portee, profondeur: int) -> Checkpointer
                 isinstance(a, ast.Starred) for a in appel.args
             )
             if etoile and (valeur is None or isinstance(valeur, ast.Starred)):
-                resultats.append(Checkpointer("inconnu", f"arguments dépliés, {ou}"))
+                resultats.append(
+                    Checkpointer("inconnu", tr(f"arguments dépliés, {ou}", f"unpacked arguments, {ou}"))
+                )
             elif valeur is not None:
                 r = classer_checkpointer(valeur, site, profondeur + 1)
-                resultats.append(Checkpointer(r.genre, f"{r.texte}, passé par {ou}"))
+                resultats.append(
+                    Checkpointer(r.genre, tr(f"{r.texte}, passé par {ou}", f"{r.texte}, passed at {ou}"))
+                )
             elif defaut is not None:
                 r = classer_checkpointer(defaut, p.parent or p, profondeur + 1)
-                resultats.append(Checkpointer(r.genre, f"valeur par défaut {r.texte}, {ou}"))
+                resultats.append(
+                    Checkpointer(
+                        r.genre, tr(f"valeur par défaut {r.texte}, {ou}", f"default value {r.texte}, {ou}")
+                    )
+                )
     trouve = combiner_checkpointers(resultats)
     if trouve is not None:
         return trouve
@@ -908,9 +917,14 @@ def classer_parametre(nom: str, portee: Portee, profondeur: int) -> Checkpointer
     # de ce que passe un appelant qu'on ne voit pas.
     note = texte(annotation).lower() if annotation is not None else ""
     if "memorysaver" in note or "inmemory" in note:
-        return Checkpointer("memoire", f"paramètre annoté {texte(annotation)}")
+        return Checkpointer(
+            "memoire", tr(f"paramètre annoté {texte(annotation)}", f"parameter annotated {texte(annotation)}")
+        )
     if any(mot in note for mot in PERSISTANTS):
-        return Checkpointer("persistant", f"paramètre annoté {texte(annotation)}")
+        return Checkpointer(
+            "persistant",
+            tr(f"paramètre annoté {texte(annotation)}", f"parameter annotated {texte(annotation)}"),
+        )
     return None
 
 
@@ -958,7 +972,9 @@ def classer_checkpointer(expr: ast.AST | None, portee: Portee, profondeur: int =
         if isinstance(expr, ast.Name):
             recu = classer_parametre(t, portee, profondeur)
             if recu is not None:
-                return Checkpointer(recu.genre, f"paramètre {t} : {recu.texte}", ligne)
+                return Checkpointer(
+                    recu.genre, tr(f"paramètre {t} : {recu.texte}", f"parameter {t}: {recu.texte}"), ligne
+                )
     return Checkpointer("inconnu", t, ligne)
 
 

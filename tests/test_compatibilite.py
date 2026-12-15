@@ -158,14 +158,20 @@ def test_diff_git_ferme_puis_ouvre(tmp_path, capsys):
 
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=depot, check=True)
     commit(V1, "v1")
-    commit(V1.replace("    notes: list[str]\n", ""), "v2 cassante")
-    assert main(["diff", "--base", "HEAD~1", "--head", "HEAD", str(depot), "--sans-dependances"]) == 1
+    # Supprimer une clé est compatible pour LangGraph : LGA102 avertit sans fermer la porte.
+    commit(V1.replace("    notes: list[str]\n", ""), "v2 cle retiree")
+    assert main(["diff", "--base", "HEAD~1", "--head", "HEAD", str(depot), "--sans-dependances"]) == 0
     sortie = capsys.readouterr().out
-    assert "LGA102" in sortie and "Porte fermée" in sortie
+    assert "AVERTISSEMENT LGA102" in sortie and "Porte ouverte" in sortie
+    # Renommer le nœud où les fils sont en pause, en revanche, ferme la porte.
+    commit(V1.replace('"approuver"', '"valider"'), "v2 cassante")
+    assert main(["diff", "--base", "HEAD~2", "--head", "HEAD", str(depot), "--sans-dependances"]) == 1
+    sortie = capsys.readouterr().out
+    assert "LGA101" in sortie and "Porte fermée" in sortie
     # Arbre de travail non touché, et une version additive laisse la porte ouverte.
-    assert (depot / "agent.py").read_text().count("notes") == 0
+    assert (depot / "agent.py").read_text().count('"approuver"') == 0
     commit(V1 + textwrap.dedent(""), "v3 retour")
-    assert main(["diff", "--base", "HEAD~2", str(depot), "--sans-dependances", "--format", "json"]) == 0
+    assert main(["diff", "--base", "HEAD~3", str(depot), "--sans-dependances", "--format", "json"]) == 0
 
 
 def test_diff_ref_inconnue(tmp_path, capsys):

@@ -17,8 +17,28 @@ from lgpact.cli import main
 ICI = Path(__file__).parent
 DEPOT = "demo/scenario_migration/depot"
 CAPTURES = {
-    "diff-porte-fermee.svg": ["diff", "--base", "main", "--head", "cassante", DEPOT, "--sans-reseau"],
-    "diff-porte-ouverte.svg": ["diff", "--base", "main", "--head", "additive", DEPOT, "--sans-reseau"],
+    "diff-porte-fermee.svg": [
+        "--lang",
+        "fr",
+        "diff",
+        "--base",
+        "main",
+        "--head",
+        "cassante",
+        DEPOT,
+        "--sans-reseau",
+    ],
+    "diff-porte-ouverte.svg": [
+        "--lang",
+        "fr",
+        "diff",
+        "--base",
+        "main",
+        "--head",
+        "additive",
+        DEPOT,
+        "--sans-reseau",
+    ],
 }
 
 

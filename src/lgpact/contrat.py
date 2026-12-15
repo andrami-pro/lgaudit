@@ -17,6 +17,7 @@ from pathlib import Path
 from lgpact import heuristiques as h
 from lgpact.config import Configuration, lire_table, sans_arguments
 from lgpact.dependances import versions_epinglees
+from lgpact.langue import t
 from lgpact.modele import EffetDeBord, Projet
 from lgpact.regles import (
     approbation_de_l_execution,
@@ -28,6 +29,28 @@ from lgpact.regles import (
 
 OBSERVE = "observé dans le code"
 A_CONFIRMER = "à confirmer par l'équipe"
+CATEGORIES_EN = {
+    "journal": "logging",
+    "paiement": "payment",
+    "envoi": "send",
+    "ecriture": "write",
+    "memoire": "memory",
+    "requete": "query",
+    "outil": "tool",
+}
+
+
+def observe() -> str:
+    return t(OBSERVE, "seen in the code")
+
+
+def a_confirmer() -> str:
+    return t(A_CONFIRMER, "team to confirm")
+
+
+def categorie(nom: str) -> str:
+    """La catégorie d'effet telle qu'elle s'affiche ; la valeur machine reste celle du JSON."""
+    return t(nom, CATEGORIES_EN.get(nom, nom))
 
 
 @dataclass
@@ -84,13 +107,21 @@ def observer(projet: Projet, config: Configuration) -> Observation:
         for nom, noeud in g.noeuds.items():
             if noeud.outils and noeud.outils_noms is None:
                 obs.non_lus.append(
-                    f"{noeud.fichier}:{noeud.ligne} · nœud d'outils « {nom} » (ToolNode) : la liste de ses "
-                    "outils n'a pas pu être lue, leurs effets de bord sont à déclarer à la main."
+                    t(
+                        f"{noeud.fichier}:{noeud.ligne} · nœud d'outils « {nom} » (ToolNode) : la liste de ses "
+                        "outils n'a pas pu être lue, leurs effets de bord sont à déclarer à la main.",
+                        f"{noeud.fichier}:{noeud.ligne} · tool node “{nom}” (ToolNode): its tool list could not "
+                        "be read; declare their side effects by hand.",
+                    )
                 )
             if noeud.sous_graphe:
                 obs.non_lus.append(
-                    f"{noeud.fichier}:{noeud.ligne} · nœud « {nom} » : sous-graphe ou agent préfabriqué, "
-                    "ses effets de bord ne sont pas attribués à ce nœud."
+                    t(
+                        f"{noeud.fichier}:{noeud.ligne} · nœud « {nom} » : sous-graphe ou agent préfabriqué, "
+                        "ses effets de bord ne sont pas attribués à ce nœud.",
+                        f"{noeud.fichier}:{noeud.ligne} · node “{nom}”: subgraph or prebuilt agent; its side "
+                        "effects are not attributed to this node.",
+                    )
                 )
             for e in noeud.fonction.effets_tous if noeud.fonction else []:
                 if not e.sensible:
@@ -115,18 +146,25 @@ def observer(projet: Projet, config: Configuration) -> Observation:
                     obs.cles_personnelles.append((cle.nom, f"{g.etat.nom}, {g.etat.fichier}:{cle.ligne}"))
         if g.inconnu:
             obs.non_lus.append(
-                f"{g.fichier}:{g.ligne} · graphe « {g.nom} » : une partie des nœuds ou des arêtes n'a pas pu "
-                "être résolue."
+                t(
+                    f"{g.fichier}:{g.ligne} · graphe « {g.nom} » : une partie des nœuds ou des arêtes n'a pas pu "
+                    "être résolue.",
+                    f"{g.fichier}:{g.ligne} · graph “{g.nom}”: some nodes or edges could not be resolved.",
+                )
             )
         if g.etat and g.etat.inconnu:
             obs.non_lus.append(
-                f"{g.etat.fichier}:{g.etat.ligne} · l'état `{g.etat.nom}` n'a pas pu être lu entièrement : "
-                "des clés personnelles peuvent manquer."
+                t(
+                    f"{g.etat.fichier}:{g.etat.ligne} · l'état `{g.etat.nom}` n'a pas pu être lu entièrement : "
+                    "des clés personnelles peuvent manquer.",
+                    f"{g.etat.fichier}:{g.etat.ligne} · state `{g.etat.nom}` could not be read in full: "
+                    "personal-data keys may be missing.",
+                )
             )
     obs.outils = observer_outils(projet, config, obs)
     for c in regles_non_audite(projet):
         obs.non_lus.append(f"{c.endroit.texte()} · {c.message} (LGA003)")
-    obs.non_lus += [f"fichier non lu : {e}" for e in projet.erreurs_lecture]
+    obs.non_lus += [t(f"fichier non lu : {e}", f"file not read: {e}") for e in projet.erreurs_lecture]
     obs.non_lus = list(dict.fromkeys(obs.non_lus))
     return obs
 
@@ -171,8 +209,12 @@ def observer_outils(projet: Projet, config: Configuration, obs: Observation) -> 
     for x in sites:
         if not x.site.connus:
             obs.non_lus.append(
-                f"{x.fichier}:{x.site.ligne} · nœud « {x.noeud} » : il exécute un outil que lgpact n'a pas pu "
-                f"identifier ({x.site.raison or 'outil choisi à l’exécution'})."
+                t(
+                    f"{x.fichier}:{x.site.ligne} · nœud « {x.noeud} » : il exécute un outil que lgpact n'a pas pu "
+                    f"identifier ({x.site.raison or 'outil choisi à l’exécution'}).",
+                    f"{x.fichier}:{x.site.ligne} · node “{x.noeud}” runs a tool lgpact could not identify "
+                    f"({x.site.raison or 'tool chosen at runtime'}).",
+                )
             )
     return observes
 
@@ -186,78 +228,127 @@ def chaine(valeur: str) -> str:
 
 
 def bloc_effet(e: EffetObserve, prefixe: str = "") -> list[str]:
-    ou = f"nœud « {e.noeud} »" + (f" via `{e.via}`" if e.via else "") + f", {e.fichier}:{e.ligne}"
+    obs, conf = observe(), a_confirmer()
+    via = f" via `{e.via}`" if e.via else ""
+    ou = t(f"nœud « {e.noeud} »", f"node “{e.noeud}”") + via + f", {e.fichier}:{e.ligne}"
     if e.autres:
-        ou += f", et {e.autres} autre(s) endroit(s)"
+        ou += t(f", et {e.autres} autre(s) endroit(s)", f", and {e.autres} other place(s)")
     lignes = [
         f"[[{prefixe}contrat.effets]]",
-        f"appel = {chaine(e.appel)}  # {OBSERVE} ({e.categorie})",
-        f"description = {chaine('Vu dans le ' + ou)}  # {A_CONFIRMER} : dire ce que fait l'appel",
+        f"appel = {chaine(e.appel)}  # {obs} ({categorie(e.categorie)})",
+        f"description = {chaine(t('Vu dans le ', 'Seen in ') + ou)}  # "
+        + t(f"{conf} : dire ce que fait l'appel", f"{conf}: say what the call does"),
     ]
     if e.approuve:
         lignes.append(
-            f"approbation = true  # {OBSERVE} : une interruption précède sur tous les chemins ; {A_CONFIRMER}"
+            t(
+                f"approbation = true  # {obs} : une interruption précède sur tous les chemins ; {conf}",
+                f"approbation = true  # {obs}: an interrupt precedes it on every path; {conf}",
+            )
         )
     else:
         lignes.append(
-            f"# approbation = false  # {OBSERVE} : aucune interruption en amont ; {A_CONFIRMER} "
-            "(false dispense l'appel de LGA204, true l'exige)"
+            t(
+                f"# approbation = false  # {obs} : aucune interruption en amont ; {conf} "
+                "(false dispense l'appel de LGA204, true l'exige)",
+                f"# approbation = false  # {obs}: no interrupt upstream; {conf} "
+                "(false exempts the call from LGA204, true requires it)",
+            )
         )
     if e.cle_visible:
         lignes.append(
-            f"idempotent = false  # {OBSERVE} : clé d'idempotence passée à l'appel, donc attendue ; "
-            f"{A_CONFIRMER}"
+            t(
+                f"idempotent = false  # {obs} : clé d'idempotence passée à l'appel, donc attendue ; {conf}",
+                f"idempotent = false  # {obs}: the call is passed an idempotency key, so one is expected; {conf}",
+            )
         )
     else:
         lignes.append(
-            f"# idempotent = false  # {OBSERVE} : aucune clé d'idempotence passée à l'appel ; {A_CONFIRMER} "
-            "(false exige une clé pour LGA203, true en dispense)"
+            t(
+                f"# idempotent = false  # {obs} : aucune clé d'idempotence passée à l'appel ; {conf} "
+                "(false exige une clé pour LGA203, true en dispense)",
+                f"# idempotent = false  # {obs}: no idempotency key passed to the call; {conf} "
+                "(false requires a key for LGA203, true exempts it)",
+            )
         )
-    lignes.append(f"# sensible = true  # {A_CONFIRMER} (lu, vérifié par aucune règle)")
+    lignes.append(
+        t(
+            f"# sensible = true  # {conf} (lu, vérifié par aucune règle)",
+            f"# sensible = true  # {conf} (read, not checked by any rule)",
+        )
+    )
     return lignes
 
 
 def bloc_outil(o: OutilObserve, prefixe: str = "") -> list[str]:
+    obs, conf = observe(), a_confirmer()
     vus = ", ".join(
-        f"{e.categorie} : `{appel_contrat(e.appel)}`" + (f" via `{e.via}`" if e.via else "") for e in o.effets
+        t(f"{e.categorie} : ", f"{categorie(e.categorie)}: ")
+        + f"`{appel_contrat(e.appel)}`"
+        + (f" via `{e.via}`" if e.via else "")
+        for e in o.effets
     )
-    ou = f"Outil défini dans {o.fichier}:{o.ligne}"
-    ou += (
-        " ; exécuté par " + ", ".join(f"« {n} »" for n in o.executants)
-        if o.executants
-        else " ; aucun nœud rattaché"
-    )
+    ou = t(f"Outil défini dans {o.fichier}:{o.ligne}", f"Tool defined in {o.fichier}:{o.ligne}")
+    if o.executants:
+        ou += t(" ; exécuté par ", "; run by ") + ", ".join(t(f"« {n} »", f"“{n}”") for n in o.executants)
+    else:
+        ou += t(" ; aucun nœud rattaché", "; no node attached")
     lignes = [
         f"[[{prefixe}contrat.effets]]",
-        f"outil = {chaine(o.nom)}  # {OBSERVE} ({vus})",
-        f"description = {chaine(ou)}  # {A_CONFIRMER} : dire ce que fait l'outil",
+        f"outil = {chaine(o.nom)}  # {obs} ({vus})",
+        f"description = {chaine(ou)}  # "
+        + t(f"{conf} : dire ce que fait l'outil", f"{conf}: say what the tool does"),
     ]
     if o.approuve:
         lignes.append(
-            f"approbation = true  # {OBSERVE} : une interruption précède chaque appel qui peut exécuter "
-            f"cet outil ; {A_CONFIRMER}"
+            t(
+                f"approbation = true  # {obs} : une interruption précède chaque appel qui peut exécuter "
+                f"cet outil ; {conf}",
+                f"approbation = true  # {obs}: an interrupt precedes every call that can run this tool; {conf}",
+            )
         )
     elif o.approuve is False:
         lignes.append(
-            f"# approbation = false  # {OBSERVE} : un nœud l'exécute sans interruption avant ; {A_CONFIRMER} "
-            "(false dispense l'outil de LGA204, true l'exige)"
+            t(
+                f"# approbation = false  # {obs} : un nœud l'exécute sans interruption avant ; {conf} "
+                "(false dispense l'outil de LGA204, true l'exige)",
+                f"# approbation = false  # {obs}: a node runs it with no interrupt before; {conf} "
+                "(false exempts the tool from LGA204, true requires it)",
+            )
         )
     else:
         lignes.append(
-            f"# approbation = true  # {A_CONFIRMER} : lgpact n'a pas pu dire si une interruption précède "
-            "toujours cet outil (true l'exige : LGA204 le vérifie, ou LGA003 dit qu'il n'a pas pu)"
+            t(
+                f"# approbation = true  # {conf} : lgpact n'a pas pu dire si une interruption précède "
+                "toujours cet outil (true l'exige : LGA204 le vérifie, ou LGA003 dit qu'il n'a pas pu)",
+                f"# approbation = true  # {conf}: lgpact could not tell whether an interrupt always precedes "
+                "this tool (true requires it: LGA204 checks it, or LGA003 reports that it could not)",
+            )
         )
     if o.cle_visible:
         lignes.append(
-            f"idempotent = false  # {OBSERVE} : clé d'idempotence passée aux appels de l'outil, donc "
-            f"attendue ; {A_CONFIRMER}"
+            t(
+                f"idempotent = false  # {obs} : clé d'idempotence passée aux appels de l'outil, donc "
+                f"attendue ; {conf}",
+                f"idempotent = false  # {obs}: the tool's calls are passed an idempotency key, so one is "
+                f"expected; {conf}",
+            )
         )
     else:
         lignes.append(
-            f"# idempotent = false  # {OBSERVE} : aucune clé d'idempotence passée aux appels de l'outil ; "
-            f"{A_CONFIRMER} (false exige une clé pour LGA203, true en dispense)"
+            t(
+                f"# idempotent = false  # {obs} : aucune clé d'idempotence passée aux appels de l'outil ; "
+                f"{conf} (false exige une clé pour LGA203, true en dispense)",
+                f"# idempotent = false  # {obs}: no idempotency key passed to the tool's calls; "
+                f"{conf} (false requires a key for LGA203, true exempts it)",
+            )
         )
-    lignes.append(f"# sensible = true  # {A_CONFIRMER} (lu, vérifié par aucune règle)")
+    lignes.append(
+        t(
+            f"# sensible = true  # {conf} (lu, vérifié par aucune règle)",
+            f"# sensible = true  # {conf} (read, not checked by any rule)",
+        )
+    )
     return lignes
 
 
@@ -279,38 +370,84 @@ def choisir_jeu(evals: list[str]) -> str:
 def proposer(projet: Projet, config: Configuration, prefixe: str = "") -> str:
     """Le bloc TOML `[contrat]` proposé pour ce projet. `prefixe` vaut « tool.lgpact. » dans pyproject.toml."""
     obs = observer(projet, config)
+    vu, conf = observe(), a_confirmer()
     racine = Path(projet.racine)
     s: list[str] = [
-        "# Contrat proposé par `lgpact contract`, d'après le code lu sans l'exécuter (docs/contrat.md).",
-        f"# Chaque ligne dit d'où elle vient : « {OBSERVE} » ou « {A_CONFIRMER} ».",
-        "# Une ligne en commentaire n'est pas déclarée : la règle concernée garde son heuristique tant que",
-        "# l'équipe ne l'a pas décommentée.",
+        t(
+            "# Contrat proposé par `lgpact contract`, d'après le code lu sans l'exécuter (docs/contrat.md).",
+            "# Contract proposed by `lgpact contract`, from the code read without running it (docs/contrat.md).",
+        ),
+        t(
+            f"# Chaque ligne dit d'où elle vient : « {vu} » ou « {conf} ».",
+            f"# Each line says where it comes from: “{vu}” or “{conf}”.",
+        ),
+        t(
+            "# Une ligne en commentaire n'est pas déclarée : la règle concernée garde son heuristique tant que",
+            "# A commented-out line is not declared: the rule it affects keeps its heuristic until the team",
+        ),
+        t("# l'équipe ne l'a pas décommentée.", "# uncomments it."),
     ]
     if not projet.graphes:
         s.append("#")
-        s.append("# Aucun graphe LangGraph n'a été lu : ce contrat est vide, à remplir à la main.")
+        s.append(
+            t(
+                "# Aucun graphe LangGraph n'a été lu : ce contrat est vide, à remplir à la main.",
+                "# No LangGraph graph was read: this contract is empty; fill it in by hand.",
+            )
+        )
     if obs.non_lus:
-        s += ["#", "# Ce que lgpact n'a pas pu lire, à compléter à la main :"]
+        s += [
+            "#",
+            t(
+                "# Ce que lgpact n'a pas pu lire, à compléter à la main :",
+                "# What lgpact could not read; complete by hand:",
+            ),
+        ]
         s += [f"#   - {ligne}" for ligne in obs.non_lus]
     else:
-        s += ["#", "# Aucune partie non auditée (LGA003) : tous les graphes trouvés ont été lus."]
+        s += [
+            "#",
+            t(
+                "# Aucune partie non auditée (LGA003) : tous les graphes trouvés ont été lus.",
+                "# Nothing left unaudited (LGA003): every graph found was read.",
+            ),
+        ]
     s += [
         "",
         f"[{prefixe}contrat]",
-        f"agent = {chaine(racine.name)}  # {A_CONFIRMER} (nom du dossier)",
-        f'# objectif = ""  # {A_CONFIRMER} : ce que l\'agent doit faire, en une phrase',
-        f"# duree_fil_jours = 30  # {A_CONFIRMER} : durée maximale d'un fil en pause (illisible dans le code)",
+        f"agent = {chaine(racine.name)}  # " + t(f"{conf} (nom du dossier)", f"{conf} (folder name)"),
+        t(
+            f'# objectif = ""  # {conf} : ce que l\'agent doit faire, en une phrase',
+            f'# objectif = ""  # {conf}: what the agent must do, in one sentence',
+        ),
+        t(
+            f"# duree_fil_jours = 30  # {conf} : durée maximale d'un fil en pause (illisible dans le code)",
+            f"# duree_fil_jours = 30  # {conf}: longest a thread may stay paused (not readable in the code)",
+        ),
     ]
     if not obs.effets:
-        s += ["", f"# Aucun effet de bord reconnu dans les nœuds ; {A_CONFIRMER}."]
+        s += [
+            "",
+            t(
+                f"# Aucun effet de bord reconnu dans les nœuds ; {conf}.",
+                f"# No side effect found in the nodes; {conf}.",
+            ),
+        ]
     for e in obs.effets:
         s += ["", *bloc_effet(e, prefixe)]
     if obs.outils:
         s += [
             "",
-            '# Outils : un effet se déclare aussi par le nom de l\'outil qui le porte (`outil = "…"`). '
-            "C'est ce qui",
-            "# distingue les outils qu'un même `tool.invoke(...)` exécute.",
+            t(
+                '# Outils : un effet se déclare aussi par le nom de l\'outil qui le porte (`outil = "…"`). '
+                "C'est ce qui",
+                "# Tools: an effect can also be declared by the name of the tool that carries it "
+                '(`outil = "…"`).',
+            ),
+            t(
+                "# distingue les outils qu'un même `tool.invoke(...)` exécute.",
+                "# That is how to tell apart the tools a single `tool.invoke(...)` runs.",
+            ),
         ]
     for o in obs.outils:
         s += ["", *bloc_outil(o, prefixe)]
@@ -321,32 +458,67 @@ def proposer(projet: Projet, config: Configuration, prefixe: str = "") -> str:
     origine = "; ".join(f"{nom} ({ou})" for nom, ou in obs.cles_personnelles)
     if obs.cles_personnelles:
         s.append(
-            f"cles_personnelles = [{cles}]  # {OBSERVE}, d'après leur nom : {origine} ; {A_CONFIRMER} "
-            "(une fois déclarées, ces clés et elles seules comptent pour LGA301 et LGA304)"
+            t(
+                f"cles_personnelles = [{cles}]  # {vu}, d'après leur nom : {origine} ; {conf} "
+                "(une fois déclarées, ces clés et elles seules comptent pour LGA301 et LGA304)",
+                f"cles_personnelles = [{cles}]  # {vu}, from their names: {origine}; {conf} "
+                "(once declared, these keys and only these count for LGA301 and LGA304)",
+            )
         )
     else:
         # Une liste vide déclarerait qu'aucune clé n'est personnelle : elle reste en commentaire.
         s.append(
-            f"# cles_personnelles = []  # {OBSERVE} : aucune clé d'état reconnue à son nom ; {A_CONFIRMER} "
-            "(une liste, même vide, remplace l'heuristique pour LGA301 et LGA304)"
+            t(
+                f"# cles_personnelles = []  # {vu} : aucune clé d'état reconnue à son nom ; {conf} "
+                "(une liste, même vide, remplace l'heuristique pour LGA301 et LGA304)",
+                f"# cles_personnelles = []  # {vu}: no state key recognised by name; {conf} "
+                "(a list, even an empty one, replaces the heuristic for LGA301 and LGA304)",
+            )
         )
     retention = projet.retention_jours
     if retention is not None and retention >= 1:
         jours = math.floor(retention)
-        precision = "" if jours == retention else f", {retention:g} jour(s) arrondis"
-        s.append(f"retention_jours = {jours}  # {OBSERVE} ({projet.retention_source}{precision})")
+        precision = (
+            ""
+            if jours == retention
+            else t(f", {retention:g} jour(s) arrondis", f", {retention:g} day(s) rounded down")
+        )
+        s.append(f"retention_jours = {jours}  # {vu} ({projet.retention_source}{precision})")
     elif retention is not None:
         s.append(
-            f"# retention_jours = 1  # {OBSERVE} : {retention:g} jour ({projet.retention_source}), moins "
-            f"d'un jour entier ; {A_CONFIRMER}"
+            t(
+                f"# retention_jours = 1  # {vu} : {retention:g} jour ({projet.retention_source}), moins "
+                f"d'un jour entier ; {conf}",
+                f"# retention_jours = 1  # {vu}: {retention:g} day ({projet.retention_source}), less "
+                f"than a full day; {conf}",
+            )
         )
     else:
-        s.append(f"# retention_jours = 30  # {A_CONFIRMER} : aucune rétention lisible dans le projet")
+        s.append(
+            t(
+                f"# retention_jours = 30  # {conf} : aucune rétention lisible dans le projet",
+                f"# retention_jours = 30  # {conf}: no retention readable in the project",
+            )
+        )
     if projet.masquage:
-        s.append(f"traces_masquees = true  # {OBSERVE} ({projet.masquage[0]}) ; {A_CONFIRMER}")
+        s.append(
+            t(
+                f"traces_masquees = true  # {vu} ({projet.masquage[0]}) ; {conf}",
+                f"traces_masquees = true  # {vu} ({projet.masquage[0]}); {conf}",
+            )
+        )
     else:
-        etat = "traces activées sans masquage" if projet.traces else "aucune trace configurée"
-        s.append(f"traces_masquees = false  # {OBSERVE} : {etat} ; {A_CONFIRMER}")
+        etat = (
+            t("traces activées sans masquage", "tracing on without masking")
+            if projet.traces
+            else t("aucune trace configurée", "no tracing configured")
+        )
+        s.append(
+            t(
+                f"traces_masquees = false  # {vu} : {etat} ; {conf}",
+                f"traces_masquees = false  # {vu}: {etat}; {conf}",
+            )
+        )
 
     # ------------------------------------------------------------ évaluation
     jeu = choisir_jeu(projet.evals)
@@ -355,49 +527,84 @@ def proposer(projet: Projet, config: Configuration, prefixe: str = "") -> str:
     if jeu:
         autres = [e for e in projet.evals if e != jeu]
         table.append(
-            f"jeu = {chaine(jeu)}  # {OBSERVE}"
-            + (f" (aussi : {', '.join(autres[:3])})" if autres else "")
-            + f" ; {A_CONFIRMER}"
+            f"jeu = {chaine(jeu)}  # {vu}"
+            + (
+                t(f" (aussi : {', '.join(autres[:3])})", f" (also: {', '.join(autres[:3])})")
+                if autres
+                else ""
+            )
+            + t(f" ; {conf}", f"; {conf}")
         )
         if projet.evals_en_ci:
-            table.append(f"en_ci = true  # {OBSERVE} ({projet.evals_en_ci[0]})")
+            table.append(f"en_ci = true  # {vu} ({projet.evals_en_ci[0]})")
         else:
             # Un jeu déclaré sans `en_ci = true` dispense de LGA602 : ces lignes restent en commentaire.
             table = [f"# {ligne}" for ligne in table]
             table.append(
-                f"# en_ci = false  # {OBSERVE} : aucune CI ne lance d'évaluation ; {A_CONFIRMER} "
-                "(déclarer le jeu avec en_ci = false dispense de LGA602, true l'exige)"
+                t(
+                    f"# en_ci = false  # {vu} : aucune CI ne lance d'évaluation ; {conf} "
+                    "(déclarer le jeu avec en_ci = false dispense de LGA602, true l'exige)",
+                    f"# en_ci = false  # {vu}: no CI job runs an evaluation; {conf} "
+                    "(declaring the eval set with en_ci = false exempts it from LGA602, true requires it)",
+                )
             )
     if suites:
         suite, taches = next(iter(suites.items()))
+        aussi = ", ".join(list(suites)[1:4])
         table.append(
-            f"suite = {chaine(suite)}  # {OBSERVE} : {taches} tâche(s) avec un Task.md"
-            + (f" (aussi : {', '.join(list(suites)[1:4])})" if len(suites) > 1 else "")
-            + f" ; {A_CONFIRMER} (LGA605 y cherche la ligne « Effet du contrat : <appel> »)"
+            f"suite = {chaine(suite)}  # "
+            + t(f"{vu} : {taches} tâche(s) avec un Task.md", f"{vu}: {taches} task(s) with a Task.md")
+            + (t(f" (aussi : {aussi})", f" (also: {aussi})") if len(suites) > 1 else "")
+            + t(
+                f" ; {conf} (LGA605 y cherche la ligne « Effet du contrat : <appel> »)",
+                f"; {conf} (LGA605 looks there for the line `Contract effect: <call>`)",
+            )
         )
     if not table:
-        s += ["", f"# [{prefixe}contrat.evaluation] : aucun jeu d'évaluation trouvé ; {A_CONFIRMER}."]
+        s += [
+            "",
+            t(
+                f"# [{prefixe}contrat.evaluation] : aucun jeu d'évaluation trouvé ; {conf}.",
+                f"# [{prefixe}contrat.evaluation]: no eval set found; {conf}.",
+            ),
+        ]
     elif all(ligne.startswith("#") for ligne in table):
         s += ["", f"# [{prefixe}contrat.evaluation]", *table]
     else:
         s += ["", f"[{prefixe}contrat.evaluation]", *table]
     if not suites:
         s.append(
-            f'# suite = "evals/<suite>"  # {OBSERVE} : aucune tâche d\'évaluation trouvée '
-            f"(evals/<suite>/tasks/<tâche>/Task.md) ; {A_CONFIRMER} (LGA605 signale chaque effet déclaré "
-            "approbation = true ou idempotent = false qu'aucun Task.md ne nomme)"
+            t(
+                f'# suite = "evals/<suite>"  # {vu} : aucune tâche d\'évaluation trouvée '
+                f"(evals/<suite>/tasks/<tâche>/Task.md) ; {conf} (LGA605 signale chaque effet déclaré "
+                "approbation = true ou idempotent = false qu'aucun Task.md ne nomme)",
+                f'# suite = "evals/<suite>"  # {vu}: no eval task found '
+                f"(evals/<suite>/tasks/<task>/Task.md); {conf} (LGA605 reports every effect declared "
+                "approbation = true or idempotent = false that no Task.md names)",
+            )
         )
 
     # ------------------------------------------------------------ versions
     versions, source, _ = versions_epinglees(racine, projet.fichiers_dependances)
     if versions:
-        s += ["", f"[{prefixe}contrat.versions]  # {OBSERVE} ({source}) ; lu, vérifié par aucune règle"]
+        s += [
+            "",
+            f"[{prefixe}contrat.versions]  # "
+            + t(
+                f"{vu} ({source}) ; lu, vérifié par aucune règle",
+                f"{vu} ({source}); read, not checked by any rule",
+            ),
+        ]
         s += [f"{paquet} = {chaine(version)}" for paquet, version in sorted(versions.items())]
     else:
         s += [
             "",
-            f"# [{prefixe}contrat.versions] : aucune version épinglée de langchain ou langgraph lisible "
-            f"(fichier de verrouillage ou pyproject.toml) ; {A_CONFIRMER}.",
+            t(
+                f"# [{prefixe}contrat.versions] : aucune version épinglée de langchain ou langgraph lisible "
+                f"(fichier de verrouillage ou pyproject.toml) ; {conf}.",
+                f"# [{prefixe}contrat.versions]: no pinned langchain or langgraph version readable "
+                f"(lock file or pyproject.toml); {conf}.",
+            ),
         ]
     return "\n".join(s) + "\n"
 
@@ -436,8 +643,12 @@ def ecrire(projet: Projet, config: Configuration, racine: Path, fichier: Path | 
     """Ajoute le contrat proposé au fichier de configuration, sans jamais écraser un contrat en place."""
     if config.contrat is not None:
         raise ContratExistant(
-            f"{config.source} contient déjà un contrat : rien n'a été écrit. `lgpact contract` sans "
-            "--write montre les écarts entre ce contrat et le code."
+            t(
+                f"{config.source} contient déjà un contrat : rien n'a été écrit. `lgpact contract` sans "
+                "--write montre les écarts entre ce contrat et le code.",
+                f"{config.source} already holds a contract: nothing was written. `lgpact contract` without "
+                "--write shows where that contract and the code differ.",
+            )
         )
     cible, prefixe = cible_ecriture(racine, fichier)
     bloc = proposer(projet, config, prefixe)
@@ -474,53 +685,99 @@ def ecarts(projet: Projet, config: Configuration) -> str:
     cles_disparues = [nom for nom in declarees or [] if nom not in obs.cles_etat]
     suites = suites_trouvees(projet)
     suite_a_declarer = next(iter(suites), "") if not contrat.evaluation.suite else ""
-    s = [f"Contrat de « {contrat.agent or Path(projet.racine).name} » ({config.source}) comparé au code", ""]
+    agent = contrat.agent or Path(projet.racine).name
+    s = [
+        t(
+            f"Contrat de « {agent} » ({config.source}) comparé au code",
+            f"Contract of “{agent}” ({config.source}) compared with the code",
+        ),
+        "",
+    ]
     if not (nouveaux or outils_nouveaux or disparus or cles_nouvelles or cles_disparues or suite_a_declarer):
         s.append(
-            f"Aucun écart : {len(contrat.effets)} effet(s) déclaré(s), tous retrouvés dans le code ; aucun "
-            "effet ni clé personnelle en plus."
+            t(
+                f"Aucun écart : {len(contrat.effets)} effet(s) déclaré(s), tous retrouvés dans le code ; aucun "
+                "effet ni clé personnelle en plus.",
+                f"No drift: {len(contrat.effets)} declared effect(s), all found in the code; no extra effect "
+                "or personal-data key.",
+            )
         )
     if nouveaux:
-        s += [f"Effets nouveaux, dans le code mais absents du contrat ({len(nouveaux)}, LGA701) :", ""]
+        s += [
+            t(
+                f"Effets nouveaux, dans le code mais absents du contrat ({len(nouveaux)}, LGA701) :",
+                f"New effects, in the code but missing from the contract ({len(nouveaux)}, LGA701):",
+            ),
+            "",
+        ]
         for e in nouveaux:
             s += [*bloc_effet(e, prefixe), ""]
     if outils_nouveaux:
         s += [
-            f"Outils à effet de bord que le contrat ne déclare pas, ni par `outil` ni par leurs appels "
-            f"({len(outils_nouveaux)}) :",
+            t(
+                f"Outils à effet de bord que le contrat ne déclare pas, ni par `outil` ni par leurs appels "
+                f"({len(outils_nouveaux)}) :",
+                f"Tools with side effects the contract does not declare, by `outil` or by their calls "
+                f"({len(outils_nouveaux)}):",
+            ),
             "",
         ]
         for o in outils_nouveaux:
             s += [*bloc_outil(o, prefixe), ""]
     if disparus:
-        s.append(f"Effets disparus, déclarés mais introuvables dans le code ({len(disparus)}, LGA702) :")
+        s.append(
+            t(
+                f"Effets disparus, déclarés mais introuvables dans le code ({len(disparus)}, LGA702) :",
+                f"Missing effects, declared but not found in the code ({len(disparus)}, LGA702):",
+            )
+        )
         s += [f"  - {e.nom}" + (f" ({e.description})" if e.description else "") for e in disparus]
         s.append("")
     if cles_nouvelles:
         s.append(
-            "Clés personnelles nouvelles, reconnues à leur nom mais absentes de "
-            f"`cles_personnelles` ({len(cles_nouvelles)}) :"
+            t(
+                "Clés personnelles nouvelles, reconnues à leur nom mais absentes de "
+                f"`cles_personnelles` ({len(cles_nouvelles)}) :",
+                f"New personal-data keys, recognised by name but missing from `cles_personnelles` "
+                f"({len(cles_nouvelles)}):",
+            )
             if declarees is not None
-            else "Le contrat ne déclare pas `cles_personnelles` (l'heuristique par nom s'applique) ; clés "
-            f"reconnues ({len(cles_nouvelles)}) :"
+            else t(
+                "Le contrat ne déclare pas `cles_personnelles` (l'heuristique par nom s'applique) ; clés "
+                f"reconnues ({len(cles_nouvelles)}) :",
+                "The contract does not declare `cles_personnelles` (the name heuristic applies); keys "
+                f"recognised ({len(cles_nouvelles)}):",
+            )
         )
         s += [f"  + {nom} ({ou})" for nom, ou in cles_nouvelles]
         s.append("")
     if cles_disparues:
         s.append(
-            f"Clés personnelles déclarées mais absentes de tout état lu ({len(cles_disparues)}) : "
+            t(
+                f"Clés personnelles déclarées mais absentes de tout état lu ({len(cles_disparues)}) : ",
+                f"Personal-data keys declared but absent from every state read ({len(cles_disparues)}): ",
+            )
             + ", ".join(cles_disparues)
         )
         s.append("")
     if suite_a_declarer:
         s += [
-            f"Tâches d'évaluation trouvées ({suites[suite_a_declarer]} dans `{suite_a_declarer}/tasks/`), "
-            f"mais le contrat ne déclare pas la suite. À ajouter à `[{prefixe}contrat.evaluation]` :",
+            t(
+                f"Tâches d'évaluation trouvées ({suites[suite_a_declarer]} dans `{suite_a_declarer}/tasks/`), "
+                f"mais le contrat ne déclare pas la suite. À ajouter à `[{prefixe}contrat.evaluation]` :",
+                f"Eval tasks found ({suites[suite_a_declarer]} in `{suite_a_declarer}/tasks/`), but the "
+                f"contract does not declare the suite. Add to `[{prefixe}contrat.evaluation]`:",
+            ),
             "",
             f"suite = {chaine(suite_a_declarer)}",
             "",
         ]
     if obs.non_lus:
-        s.append("Non lu par lgpact, donc absent de cette comparaison :")
+        s.append(
+            t(
+                "Non lu par lgpact, donc absent de cette comparaison :",
+                "Not read by lgpact, so left out of this comparison:",
+            )
+        )
         s += [f"  - {ligne}" for ligne in obs.non_lus]
     return "\n".join(s).rstrip("\n") + "\n"

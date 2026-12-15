@@ -1,0 +1,353 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "lgpact: how it works inside",
+    "locale": "en",
+    "output": "docs/archify/fonctionnement-en/fonctionnement-en.html",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "components": [
+    {
+      "id": "repo",
+      "type": "external",
+      "label": "Your repository",
+      "sublabel": "Python files · langgraph.json · lockfile",
+      "tag": "read, never imported",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        330,
+        72
+      ]
+    },
+    {
+      "id": "base",
+      "type": "external",
+      "label": "Base revision",
+      "sublabel": "lgpact diff --base REF",
+      "tag": "extracted with git archive",
+      "pos": [
+        470,
+        40
+      ],
+      "size": [
+        330,
+        72
+      ]
+    },
+    {
+      "id": "ast",
+      "type": "frontend",
+      "label": "Static reading",
+      "sublabel": "Python AST · nothing is executed",
+      "tag": "import mode is opt-in: it runs code",
+      "pos": [
+        255,
+        180
+      ],
+      "size": [
+        330,
+        72
+      ]
+    },
+    {
+      "id": "model",
+      "type": "frontend",
+      "label": "Graph model",
+      "sublabel": "nodes · edges · state keys · interrupts · checkpointer",
+      "tag": "plus tools, side effects, traces, models",
+      "pos": [
+        40,
+        320
+      ],
+      "size": [
+        420,
+        72
+      ]
+    },
+    {
+      "id": "toml",
+      "type": "database",
+      "label": "lgpact.toml",
+      "sublabel": "contract · waivers · severities",
+      "tag": "or [tool.lgpact] in pyproject.toml",
+      "pos": [
+        520,
+        320
+      ],
+      "size": [
+        280,
+        72
+      ]
+    },
+    {
+      "id": "compat",
+      "type": "messagebus",
+      "label": "LGA1xx",
+      "sublabel": "Compatibility (diff)",
+      "pos": [
+        40,
+        480
+      ],
+      "size": [
+        140,
+        66
+      ]
+    },
+    {
+      "id": "replay",
+      "type": "messagebus",
+      "label": "LGA2xx",
+      "sublabel": "Replay",
+      "pos": [
+        190,
+        480
+      ],
+      "size": [
+        140,
+        66
+      ]
+    },
+    {
+      "id": "personal",
+      "type": "messagebus",
+      "label": "LGA3xx",
+      "sublabel": "Personal data",
+      "pos": [
+        510,
+        480
+      ],
+      "size": [
+        140,
+        66
+      ]
+    },
+    {
+      "id": "hygiene",
+      "type": "messagebus",
+      "label": "LGA4xx",
+      "sublabel": "Graph hygiene",
+      "pos": [
+        660,
+        480
+      ],
+      "size": [
+        140,
+        66
+      ]
+    },
+    {
+      "id": "deps",
+      "type": "messagebus",
+      "label": "LGA5xx",
+      "sublabel": "Dependencies",
+      "pos": [
+        40,
+        556
+      ],
+      "size": [
+        140,
+        66
+      ]
+    },
+    {
+      "id": "presence",
+      "type": "messagebus",
+      "label": "LGA6xx",
+      "sublabel": "Presence",
+      "pos": [
+        190,
+        556
+      ],
+      "size": [
+        140,
+        66
+      ]
+    },
+    {
+      "id": "contractrules",
+      "type": "messagebus",
+      "label": "LGA7xx",
+      "sublabel": "Contract",
+      "pos": [
+        510,
+        556
+      ],
+      "size": [
+        140,
+        66
+      ]
+    },
+    {
+      "id": "config",
+      "type": "messagebus",
+      "label": "LGA0xx",
+      "sublabel": "Configuration",
+      "pos": [
+        660,
+        556
+      ],
+      "size": [
+        140,
+        66
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Rule engine",
+      "sublabel": "30 rules, no LLM",
+      "tag": "same code, same result",
+      "emphasis": true,
+      "pos": [
+        345,
+        480
+      ],
+      "size": [
+        150,
+        142
+      ]
+    },
+    {
+      "id": "open",
+      "type": "backend",
+      "label": "exit 0",
+      "sublabel": "gate open",
+      "tag": "merge allowed",
+      "pos": [
+        40,
+        708
+      ],
+      "size": [
+        220,
+        72
+      ]
+    },
+    {
+      "id": "gate",
+      "type": "cloud",
+      "label": "Gate",
+      "sublabel": "any blocking finding?",
+      "tag": "diff: new ones only",
+      "emphasis": true,
+      "pos": [
+        330,
+        708
+      ],
+      "size": [
+        180,
+        72
+      ]
+    },
+    {
+      "id": "closed",
+      "type": "security",
+      "label": "exit 1",
+      "sublabel": "gate closed",
+      "tag": "blocking finding not waived",
+      "pos": [
+        580,
+        708
+      ],
+      "size": [
+        220,
+        72
+      ]
+    },
+    {
+      "id": "reports",
+      "type": "external",
+      "label": "Reports",
+      "sublabel": "terminal · Markdown + Mermaid · JSON · SARIF",
+      "tag": "Markdown has a section for the PO and DPO",
+      "pos": [
+        250,
+        848
+      ],
+      "size": [
+        340,
+        72
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "30 deterministic rules · 8 families",
+      "wraps": [
+        "compat",
+        "replay",
+        "personal",
+        "hygiene",
+        "deps",
+        "presence",
+        "contractrules",
+        "config",
+        "engine"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "repo-ast",
+      "from": "repo",
+      "to": "ast",
+      "label": "parse"
+    },
+    {
+      "id": "base-ast",
+      "from": "base",
+      "to": "ast",
+      "label": "same parse",
+      "variant": "dashed"
+    },
+    {
+      "id": "ast-model",
+      "from": "ast",
+      "to": "model",
+      "label": "rebuild each graph"
+    },
+    {
+      "id": "model-engine",
+      "from": "model",
+      "to": "engine"
+    },
+    {
+      "id": "toml-engine",
+      "from": "toml",
+      "to": "engine",
+      "label": "contract · waivers"
+    },
+    {
+      "id": "engine-gate",
+      "from": "engine",
+      "to": "gate",
+      "label": "findings",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gate-open",
+      "from": "gate",
+      "to": "open"
+    },
+    {
+      "id": "gate-closed",
+      "from": "gate",
+      "to": "closed",
+      "variant": "security"
+    },
+    {
+      "id": "gate-reports",
+      "from": "gate",
+      "to": "reports",
+      "label": "findings + exit code"
+    }
+  ]
+}

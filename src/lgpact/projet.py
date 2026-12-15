@@ -21,6 +21,7 @@ from lgpact.extraction import (
     indexer,
     texte,
 )
+from lgpact.langue import t
 from lgpact.modele import Endroit, Fonction, Outil, Projet
 from lgpact.outils import definitions
 from lgpact.provenance import ETAT_ENTIER, parametre_etat, provenance_etat
@@ -58,7 +59,8 @@ TACHE = re.compile(r"(?:^|/)evals/(?!\.)[^/]+/tasks/(?!\.)[^/]+/Task\.md$")
 # synthétiques.
 ENVIRONNEMENT_EVALUATION = re.compile(r"(?:^|/)evals/(?:[^/]+/)*(?:tasks|commun)/")
 EFFET_DE_TACHE = re.compile(
-    r"^[\s>*-]*\**\s*Effets?\s+du\s+contrat\s*\**\s*:\s*\**\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE
+    r"^[\s>*-]*\**\s*(?:Effets?\s+du\s+contrat|Contract\s+effects?)\s*\**\s*:\s*\**\s*(.+?)\s*$",
+    re.IGNORECASE | re.MULTILINE,
 )
 EVALS_CODE = re.compile(
     r"from\s+langsmith(?:\.evaluation)?\s+import\s+[^\n]*\b(?:a?evaluate|Client)\b|\baevaluate\(|\bevaluate\(|"
@@ -158,7 +160,12 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
         try:
             modules.append(indexer(relatif, contenu))
         except (SyntaxError, ValueError) as erreur:
-            projet.erreurs_lecture.append(f"{relatif} : illisible ({erreur.__class__.__name__})")
+            projet.erreurs_lecture.append(
+                t(
+                    f"{relatif} : illisible ({erreur.__class__.__name__})",
+                    f"{relatif}: unreadable ({erreur.__class__.__name__})",
+                )
+            )
     index = Index(modules, config.contrat)
     for module in modules:
         if est_test(module.chemin):
@@ -192,7 +199,7 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
         ttl = checkpointer.get("ttl") if isinstance(checkpointer, dict) else None
         projet.plateforme_ttl = bool(ttl)
         if projet.plateforme_ttl:
-            projet.purge.append("langgraph.json : checkpointer.ttl")
+            projet.purge.append(t("langgraph.json : checkpointer.ttl", "langgraph.json: checkpointer.ttl"))
         minutes = ttl.get("default_ttl") if isinstance(ttl, dict) else None
         if isinstance(minutes, int | float) and not isinstance(minutes, bool) and minutes > 0:
             projet.retention_jours = minutes / 1440  # `default_ttl` est en minutes
@@ -317,7 +324,7 @@ def _provenances(module, fonctions_de_noeud: set[tuple[str, int]]) -> dict[int, 
 
 
 def effets_nommes(tache: str) -> list[str]:
-    """Les effets qu'un Task.md déclare couvrir : `Effet du contrat : client.query` (plusieurs possibles)."""
+    """Les effets qu'un Task.md déclare couvrir : `Effet du contrat : client.query` ou `Contract effect: client.query`."""
     nommes: list[str] = []
     for ligne in EFFET_DE_TACHE.findall(tache):
         for morceau in re.split(r"[,;]| et ", ligne):
@@ -338,7 +345,9 @@ def _purges_observees(modules: list, textes: dict[str, str], projet: Projet) -> 
     script nomme. Une fonction de purge que rien n'appelle ne purge rien.
     """
     if projet.plateforme_ttl:
-        projet.purges_observees.append("langgraph.json : checkpointer.ttl")
+        projet.purges_observees.append(
+            t("langgraph.json : checkpointer.ttl", "langgraph.json: checkpointer.ttl")
+        )
     hors_tests = [m for m in modules if not est_test(m.chemin)]
     fonctions: dict[str, str] = {}  # nom de la fonction qui purge -> « fichier:ligne (appel) »
 
@@ -388,7 +397,12 @@ def _purges_observees(modules: list, textes: dict[str, str], projet: Projet) -> 
                 "",
             )
         if appelant:
-            projet.purges_observees.append(f"{ou}, dans `{nom}`, appelée depuis {appelant}")
+            projet.purges_observees.append(
+                t(
+                    f"{ou}, dans `{nom}`, appelée depuis {appelant}",
+                    f"{ou}, in `{nom}`, called from {appelant}",
+                )
+            )
         else:
             projet.purges_non_appelees.append(f"`{nom}`, {ou.split(' ')[0]}")
 
@@ -463,8 +477,12 @@ def _non_modelises(module, projet: Projet) -> None:
             projet.non_modelises.append(
                 (
                     Endroit(module.chemin, noeud.lineno),
-                    f"`{nom.split('.')[-1]}(...)` construit un agent préfabriqué : ses outils, ses "
-                    "interruptions et son checkpointer ne sont pas lus.",
+                    t(
+                        f"`{nom.split('.')[-1]}(...)` construit un agent préfabriqué : ses outils, ses "
+                        "interruptions et son checkpointer ne sont pas lus.",
+                        f"`{nom.split('.')[-1]}(...)` builds a prebuilt agent: its tools, interrupts and "
+                        "checkpointer are not read.",
+                    ),
                 )
             )
     if fonctionnels:
@@ -472,8 +490,12 @@ def _non_modelises(module, projet: Projet) -> None:
         projet.non_modelises.append(
             (
                 Endroit(module.chemin, fonctionnels[0][0]),
-                f"API fonctionnelle de LangGraph ({', '.join(nom for _, nom in fonctionnels)}) : les effets "
-                "de bord, les interruptions et le checkpointer de ces fonctions ne sont pas lus.",
+                t(
+                    f"API fonctionnelle de LangGraph ({', '.join(nom for _, nom in fonctionnels)}) : les effets "
+                    "de bord, les interruptions et le checkpointer de ces fonctions ne sont pas lus.",
+                    f"LangGraph Functional API ({', '.join(nom for _, nom in fonctionnels)}): side effects, "
+                    "interrupts and the checkpointer of these functions are not read.",
+                ),
             )
         )
 

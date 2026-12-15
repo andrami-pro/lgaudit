@@ -1,0 +1,274 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "lgpact: the agent contract at the center",
+    "locale": "en",
+    "output": "docs/archify/contrat-en/contrat-en.html",
+    "quality_profile": "showcase",
+    "feedback_links": false,
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "components": [
+    {
+      "id": "create",
+      "type": "frontend",
+      "label": "Create",
+      "sublabel": "skill lgpact-create",
+      "tag": "interview, then skeleton",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        230,
+        72
+      ]
+    },
+    {
+      "id": "adopt",
+      "type": "frontend",
+      "label": "Adopt",
+      "sublabel": "lgpact-adopt + lgpact contract",
+      "tag": "existing project",
+      "pos": [
+        305,
+        40
+      ],
+      "size": [
+        230,
+        72
+      ]
+    },
+    {
+      "id": "change",
+      "type": "frontend",
+      "label": "Change",
+      "sublabel": "lgpact-change + diff + migrate",
+      "tag": "paused threads kept",
+      "pos": [
+        570,
+        40
+      ],
+      "size": [
+        230,
+        72
+      ]
+    },
+    {
+      "id": "effects",
+      "type": "database",
+      "label": "Effects",
+      "sublabel": "approval · idempotent · sensitive",
+      "tag": "[[contrat.effets]]",
+      "pos": [
+        40,
+        230
+      ],
+      "size": [
+        210,
+        72
+      ]
+    },
+    {
+      "id": "data",
+      "type": "database",
+      "label": "Personal data",
+      "sublabel": "personal keys · retention days",
+      "tag": "[contrat.donnees]",
+      "pos": [
+        40,
+        318
+      ],
+      "size": [
+        210,
+        72
+      ]
+    },
+    {
+      "id": "contract",
+      "type": "security",
+      "label": "Agent contract",
+      "sublabel": "what the agent may do and carries",
+      "tag": "written once, versioned in git",
+      "emphasis": true,
+      "pos": [
+        290,
+        255
+      ],
+      "size": [
+        260,
+        110
+      ]
+    },
+    {
+      "id": "evaluation",
+      "type": "database",
+      "label": "Evaluation",
+      "sublabel": "eval set · in CI · Harbor suite",
+      "tag": "[contrat.evaluation]",
+      "pos": [
+        590,
+        230
+      ],
+      "size": [
+        210,
+        72
+      ]
+    },
+    {
+      "id": "versions",
+      "type": "database",
+      "label": "Versions",
+      "sublabel": "pinned langgraph version",
+      "tag": "[contrat.versions]",
+      "pos": [
+        590,
+        318
+      ],
+      "size": [
+        210,
+        72
+      ]
+    },
+    {
+      "id": "evaluate",
+      "type": "backend",
+      "label": "Evaluate",
+      "sublabel": "lgpact-eval → Harbor tasks",
+      "tag": "independent verifier",
+      "pos": [
+        40,
+        500
+      ],
+      "size": [
+        210,
+        72
+      ]
+    },
+    {
+      "id": "gate",
+      "type": "cloud",
+      "label": "CI gate",
+      "sublabel": "lgpact check · lgpact diff",
+      "tag": "GitHub Action · SARIF",
+      "emphasis": true,
+      "pos": [
+        315,
+        500
+      ],
+      "size": [
+        210,
+        72
+      ]
+    },
+    {
+      "id": "explain",
+      "type": "backend",
+      "label": "Explain",
+      "sublabel": "skill lgpact-explain",
+      "tag": "finding → minimal fix",
+      "pos": [
+        615,
+        500
+      ],
+      "size": [
+        185,
+        72
+      ]
+    },
+    {
+      "id": "merge",
+      "type": "external",
+      "label": "Merge to main",
+      "sublabel": "pull request",
+      "pos": [
+        315,
+        660
+      ],
+      "size": [
+        210,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Write it",
+      "wraps": [
+        "create",
+        "adopt",
+        "change"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "lgpact.toml · [contrat]",
+      "wraps": [
+        "effects",
+        "data",
+        "contract",
+        "evaluation",
+        "versions"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Read it or enforce it",
+      "wraps": [
+        "evaluate",
+        "gate",
+        "explain"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "create-writes",
+      "from": "create",
+      "to": "contract",
+      "label": "writes it"
+    },
+    {
+      "id": "adopt-drafts",
+      "from": "adopt",
+      "to": "contract",
+      "label": "drafts it from code"
+    },
+    {
+      "id": "change-updates",
+      "from": "change",
+      "to": "contract",
+      "label": "updates it first"
+    },
+    {
+      "id": "contract-evals",
+      "from": "contract",
+      "to": "evaluate",
+      "label": "derives the tasks"
+    },
+    {
+      "id": "contract-gate",
+      "from": "contract",
+      "to": "gate",
+      "label": "checked against code",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gate-explain",
+      "from": "gate",
+      "to": "explain",
+      "label": "finding"
+    },
+    {
+      "id": "gate-merge",
+      "from": "gate",
+      "to": "merge",
+      "label": "exit 0 opens · exit 1 closes",
+      "variant": "security"
+    }
+  ]
+}

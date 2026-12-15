@@ -4,25 +4,25 @@ Le contrat dit ce que l'agent a le droit de faire et ce qu'il transporte. Il est
 
 ```toml
 [contrat]
-agent = "sql-rh"
-objectif = "Répondre aux questions des gestionnaires RH par une requête SQL approuvée."
+agent = "frais"
+objectif = "Valider les notes de frais avec une personne dans la boucle, puis rembourser."
 duree_fil_jours = 30                 # durée maximale d'un fil en pause
 
 [[contrat.effets]]
-appel = "client.query"               # l'appel tel qu'il est écrit dans le code (fin du nom pointé)
-description = "Exécute la requête sur l'entrepôt, facturée au volume lu"
+appel = "paiements.rembourser"       # l'appel tel qu'il est écrit dans le code (fin du nom pointé)
+description = "Rembourse le salarié sur son compte"
 approbation = true                   # true : une interruption doit précéder, dans un nœud en amont
 idempotent = false                   # false : une clé d'idempotence est attendue
 sensible = true                      # lu, vérifié par aucune règle
 
 [[contrat.effets]]
 outil = "envoyer_email"              # ou le nom d'un outil : `appel` ou `outil`, l'un des deux
-description = "Envoie la réponse au gestionnaire"
+description = "Prévient le salarié de la décision"
 approbation = true
 idempotent = false
 
 [contrat.donnees]
-cles_personnelles = ["question", "lignes"]   # clés d'état qui portent des données de personnes
+cles_personnelles = ["salarie", "montant"]  # clés d'état qui portent des données de personnes
 retention_jours = 30
 traces_masquees = true
 

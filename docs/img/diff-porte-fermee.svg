@@ -1,4 +1,4 @@
-<svg class="rich-terminal" viewBox="0 0 1360 611.1999999999999" xmlns="http://www.w3.org/2000/svg">
+<svg class="rich-terminal" viewBox="0 0 1360 806.4" xmlns="http://www.w3.org/2000/svg">
     <!-- Generated with Rich https://www.textualize.io -->
     <style>
 
@@ -19,130 +19,163 @@
         font-weight: 700;
     }
 
-    .terminal-3810922554-matrix {
+    .terminal-813318203-matrix {
         font-family: Fira Code, monospace;
         font-size: 20px;
         line-height: 24.4px;
         font-variant-east-asian: full-width;
     }
 
-    .terminal-3810922554-title {
+    .terminal-813318203-title {
         font-size: 18px;
         font-weight: bold;
         font-family: arial;
     }
 
-    .terminal-3810922554-r1 { fill: #d9d9d9;font-weight: bold }
-.terminal-3810922554-r2 { fill: #d9d9d9 }
-.terminal-3810922554-r3 { fill: #f4005f;font-weight: bold }
-.terminal-3810922554-r4 { fill: #878787 }
+    .terminal-813318203-r1 { fill: #d9d9d9;font-weight: bold }
+.terminal-813318203-r2 { fill: #d9d9d9 }
+.terminal-813318203-r3 { fill: #f4005f;font-weight: bold }
+.terminal-813318203-r4 { fill: #fd971f }
+.terminal-813318203-r5 { fill: #878787 }
     </style>
 
     <defs>
-    <clipPath id="terminal-3810922554-clip-terminal">
-      <rect x="0" y="0" width="1341.0" height="560.1999999999999" />
+    <clipPath id="terminal-813318203-clip-terminal">
+      <rect x="0" y="0" width="1341.0" height="755.4" />
     </clipPath>
-    <clipPath id="terminal-3810922554-line-0">
+    <clipPath id="terminal-813318203-line-0">
     <rect x="0" y="1.5" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-1">
+<clipPath id="terminal-813318203-line-1">
     <rect x="0" y="25.9" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-2">
+<clipPath id="terminal-813318203-line-2">
     <rect x="0" y="50.3" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-3">
+<clipPath id="terminal-813318203-line-3">
     <rect x="0" y="74.7" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-4">
+<clipPath id="terminal-813318203-line-4">
     <rect x="0" y="99.1" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-5">
+<clipPath id="terminal-813318203-line-5">
     <rect x="0" y="123.5" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-6">
+<clipPath id="terminal-813318203-line-6">
     <rect x="0" y="147.9" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-7">
+<clipPath id="terminal-813318203-line-7">
     <rect x="0" y="172.3" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-8">
+<clipPath id="terminal-813318203-line-8">
     <rect x="0" y="196.7" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-9">
+<clipPath id="terminal-813318203-line-9">
     <rect x="0" y="221.1" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-10">
+<clipPath id="terminal-813318203-line-10">
     <rect x="0" y="245.5" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-11">
+<clipPath id="terminal-813318203-line-11">
     <rect x="0" y="269.9" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-12">
+<clipPath id="terminal-813318203-line-12">
     <rect x="0" y="294.3" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-13">
+<clipPath id="terminal-813318203-line-13">
     <rect x="0" y="318.7" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-14">
+<clipPath id="terminal-813318203-line-14">
     <rect x="0" y="343.1" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-15">
+<clipPath id="terminal-813318203-line-15">
     <rect x="0" y="367.5" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-16">
+<clipPath id="terminal-813318203-line-16">
     <rect x="0" y="391.9" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-17">
+<clipPath id="terminal-813318203-line-17">
     <rect x="0" y="416.3" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-18">
+<clipPath id="terminal-813318203-line-18">
     <rect x="0" y="440.7" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-19">
+<clipPath id="terminal-813318203-line-19">
     <rect x="0" y="465.1" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-20">
+<clipPath id="terminal-813318203-line-20">
     <rect x="0" y="489.5" width="1342" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3810922554-line-21">
+<clipPath id="terminal-813318203-line-21">
     <rect x="0" y="513.9" width="1342" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-813318203-line-22">
+    <rect x="0" y="538.3" width="1342" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-813318203-line-23">
+    <rect x="0" y="562.7" width="1342" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-813318203-line-24">
+    <rect x="0" y="587.1" width="1342" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-813318203-line-25">
+    <rect x="0" y="611.5" width="1342" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-813318203-line-26">
+    <rect x="0" y="635.9" width="1342" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-813318203-line-27">
+    <rect x="0" y="660.3" width="1342" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-813318203-line-28">
+    <rect x="0" y="684.7" width="1342" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-813318203-line-29">
+    <rect x="0" y="709.1" width="1342" height="24.65"/>
             </clipPath>
     </defs>
 
-    <rect fill="#0c0c0c" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="1358" height="609.2" rx="8"/><text class="terminal-3810922554-title" fill="#d9d9d9" text-anchor="middle" x="679" y="27">lgpact&#160;diff</text>
+    <rect fill="#0c0c0c" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="1358" height="804.4" rx="8"/><text class="terminal-813318203-title" fill="#d9d9d9" text-anchor="middle" x="679" y="27">lgpact&#160;diff</text>
             <g transform="translate(26,22)">
             <circle cx="0" cy="0" r="7" fill="#ff5f57"/>
             <circle cx="22" cy="0" r="7" fill="#febc2e"/>
             <circle cx="44" cy="0" r="7" fill="#28c840"/>
             </g>
         
-    <g transform="translate(9, 41)" clip-path="url(#terminal-3810922554-clip-terminal)">
+    <g transform="translate(9, 41)" clip-path="url(#terminal-813318203-clip-terminal)">
     
-    <g class="terminal-3810922554-matrix">
-    <text class="terminal-3810922554-r1" x="0" y="20" textLength="1049.2" clip-path="url(#terminal-3810922554-line-0)">$&#160;lgpact&#160;diff&#160;--base&#160;main&#160;--head&#160;cassante&#160;demo/scenario_migration/depot&#160;--sans-reseau</text><text class="terminal-3810922554-r2" x="1342" y="20" textLength="12.2" clip-path="url(#terminal-3810922554-line-0)">
-</text><text class="terminal-3810922554-r1" x="0" y="44.4" textLength="158.6" clip-path="url(#terminal-3810922554-line-1)">lgpact&#160;0.1.0</text><text class="terminal-3810922554-r2" x="158.6" y="44.4" textLength="671" clip-path="url(#terminal-3810922554-line-1)">&#160;·&#160;Comparaison&#160;de&#160;depot&#160;·&#160;révision&#160;cassante&#160;(base&#160;main)</text><text class="terminal-3810922554-r2" x="1342" y="44.4" textLength="12.2" clip-path="url(#terminal-3810922554-line-1)">
-</text><text class="terminal-3810922554-r2" x="0" y="68.8" textLength="512.4" clip-path="url(#terminal-3810922554-line-2)">1&#160;graphe(s)&#160;lu(s)&#160;dans&#160;5&#160;fichier(s)&#160;Python</text><text class="terminal-3810922554-r2" x="1342" y="68.8" textLength="12.2" clip-path="url(#terminal-3810922554-line-2)">
-</text><text class="terminal-3810922554-r2" x="1342" y="93.2" textLength="12.2" clip-path="url(#terminal-3810922554-line-3)">
-</text><text class="terminal-3810922554-r1" x="0" y="117.6" textLength="158.6" clip-path="url(#terminal-3810922554-line-4)">Famille&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-3810922554-r2" x="170.8" y="117.6" textLength="12.2" clip-path="url(#terminal-3810922554-line-4)">┃</text><text class="terminal-3810922554-r1" x="195.2" y="117.6" textLength="109.8" clip-path="url(#terminal-3810922554-line-4)">Bloquants</text><text class="terminal-3810922554-r2" x="317.2" y="117.6" textLength="12.2" clip-path="url(#terminal-3810922554-line-4)">┃</text><text class="terminal-3810922554-r1" x="341.6" y="117.6" textLength="170.8" clip-path="url(#terminal-3810922554-line-4)">Avertissements</text><text class="terminal-3810922554-r2" x="524.6" y="117.6" textLength="12.2" clip-path="url(#terminal-3810922554-line-4)">┃</text><text class="terminal-3810922554-r1" x="549" y="117.6" textLength="134.2" clip-path="url(#terminal-3810922554-line-4)">Dérogations</text><text class="terminal-3810922554-r2" x="1342" y="117.6" textLength="12.2" clip-path="url(#terminal-3810922554-line-4)">
-</text><text class="terminal-3810922554-r2" x="0" y="142" textLength="683.2" clip-path="url(#terminal-3810922554-line-5)">━━━━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━</text><text class="terminal-3810922554-r2" x="1342" y="142" textLength="12.2" clip-path="url(#terminal-3810922554-line-5)">
-</text><text class="terminal-3810922554-r2" x="0" y="166.4" textLength="683.2" clip-path="url(#terminal-3810922554-line-6)">compatibilité&#160;│&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;2&#160;│&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;0&#160;│&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;0</text><text class="terminal-3810922554-r2" x="1342" y="166.4" textLength="12.2" clip-path="url(#terminal-3810922554-line-6)">
-</text><text class="terminal-3810922554-r2" x="1342" y="190.8" textLength="12.2" clip-path="url(#terminal-3810922554-line-7)">
-</text><text class="terminal-3810922554-r3" x="0" y="215.2" textLength="97.6" clip-path="url(#terminal-3810922554-line-8)">BLOQUANT</text><text class="terminal-3810922554-r1" x="109.8" y="215.2" textLength="73.2" clip-path="url(#terminal-3810922554-line-8)">LGA101</text><text class="terminal-3810922554-r2" x="183" y="215.2" textLength="305" clip-path="url(#terminal-3810922554-line-8)">&#160;Nœud&#160;supprimé&#160;ou&#160;renommé</text><text class="terminal-3810922554-r2" x="1342" y="215.2" textLength="12.2" clip-path="url(#terminal-3810922554-line-8)">
-</text><text class="terminal-3810922554-r2" x="0" y="239.6" textLength="793" clip-path="url(#terminal-3810922554-line-9)">&#160;&#160;src/frais/agent.py:64&#160;·&#160;graphe&#160;construire.graphe&#160;·&#160;nœud&#160;valider</text><text class="terminal-3810922554-r2" x="1342" y="239.6" textLength="12.2" clip-path="url(#terminal-3810922554-line-9)">
-</text><text class="terminal-3810922554-r2" x="0" y="264" textLength="1329.8" clip-path="url(#terminal-3810922554-line-10)">&#160;&#160;Le&#160;nœud&#160;«&#160;valider&#160;»&#160;a&#160;été&#160;supprimé&#160;ou&#160;renommé&#160;(renommé&#160;en&#160;«&#160;approuver&#160;»&#160;?).&#160;Des&#160;fils&#160;peuvent&#160;être&#160;en&#160;pause&#160;</text><text class="terminal-3810922554-r2" x="1342" y="264" textLength="12.2" clip-path="url(#terminal-3810922554-line-10)">
-</text><text class="terminal-3810922554-r2" x="0" y="288.4" textLength="329.4" clip-path="url(#terminal-3810922554-line-11)">sur&#160;ce&#160;nœud&#160;(interruption).</text><text class="terminal-3810922554-r2" x="1342" y="288.4" textLength="12.2" clip-path="url(#terminal-3810922554-line-11)">
-</text><text class="terminal-3810922554-r2" x="0" y="312.8" textLength="1305.4" clip-path="url(#terminal-3810922554-line-12)">&#160;&#160;Correction&#160;:&#160;Garder&#160;l&#x27;ancien&#160;nœud&#160;le&#160;temps&#160;que&#160;les&#160;fils&#160;en&#160;cours&#160;se&#160;terminent&#160;(il&#160;peut&#160;rediriger&#160;vers&#160;le&#160;</text><text class="terminal-3810922554-r2" x="1342" y="312.8" textLength="12.2" clip-path="url(#terminal-3810922554-line-12)">
-</text><text class="terminal-3810922554-r2" x="0" y="337.2" textLength="1159" clip-path="url(#terminal-3810922554-line-13)">nouveau),&#160;ou&#160;migrer&#160;les&#160;fils&#160;avant&#160;le&#160;déploiement,&#160;puis&#160;le&#160;retirer&#160;dans&#160;une&#160;version&#160;ultérieure.</text><text class="terminal-3810922554-r2" x="1342" y="337.2" textLength="12.2" clip-path="url(#terminal-3810922554-line-13)">
-</text><text class="terminal-3810922554-r3" x="0" y="361.6" textLength="97.6" clip-path="url(#terminal-3810922554-line-14)">BLOQUANT</text><text class="terminal-3810922554-r1" x="109.8" y="361.6" textLength="73.2" clip-path="url(#terminal-3810922554-line-14)">LGA102</text><text class="terminal-3810922554-r2" x="183" y="361.6" textLength="402.6" clip-path="url(#terminal-3810922554-line-14)">&#160;Clé&#160;d&#x27;état&#160;supprimée&#160;ou&#160;renommée</text><text class="terminal-3810922554-r2" x="1342" y="361.6" textLength="12.2" clip-path="url(#terminal-3810922554-line-14)">
-</text><text class="terminal-3810922554-r2" x="0" y="386" textLength="829.6" clip-path="url(#terminal-3810922554-line-15)">&#160;&#160;src/frais/agent.py:22&#160;·&#160;graphe&#160;construire.graphe&#160;·&#160;clé&#160;commentaire</text><text class="terminal-3810922554-r2" x="1342" y="386" textLength="12.2" clip-path="url(#terminal-3810922554-line-15)">
-</text><text class="terminal-3810922554-r2" x="0" y="410.4" textLength="902.8" clip-path="url(#terminal-3810922554-line-16)">&#160;&#160;La&#160;clé&#160;d&#x27;état&#160;«&#160;commentaire&#160;»&#160;(EtatDemande)&#160;a&#160;été&#160;supprimée&#160;ou&#160;renommée.</text><text class="terminal-3810922554-r2" x="1342" y="410.4" textLength="12.2" clip-path="url(#terminal-3810922554-line-16)">
-</text><text class="terminal-3810922554-r2" x="0" y="434.8" textLength="1342" clip-path="url(#terminal-3810922554-line-17)">&#160;&#160;Correction&#160;:&#160;Ajouter&#160;la&#160;nouvelle&#160;clé&#160;à&#160;côté&#160;de&#160;l&#x27;ancienne,&#160;lire&#160;les&#160;deux&#160;pendant&#160;la&#160;transition,&#160;puis&#160;retirer</text><text class="terminal-3810922554-r2" x="1342" y="434.8" textLength="12.2" clip-path="url(#terminal-3810922554-line-17)">
-</text><text class="terminal-3810922554-r2" x="0" y="459.2" textLength="549" clip-path="url(#terminal-3810922554-line-18)">l&#x27;ancienne&#160;quand&#160;plus&#160;aucun&#160;fil&#160;ne&#160;l&#x27;utilise.</text><text class="terminal-3810922554-r2" x="1342" y="459.2" textLength="12.2" clip-path="url(#terminal-3810922554-line-18)">
-</text><text class="terminal-3810922554-r2" x="1342" y="483.6" textLength="12.2" clip-path="url(#terminal-3810922554-line-19)">
-</text><text class="terminal-3810922554-r3" x="0" y="508" textLength="146.4" clip-path="url(#terminal-3810922554-line-20)">Porte&#160;fermée</text><text class="terminal-3810922554-r2" x="146.4" y="508" textLength="793" clip-path="url(#terminal-3810922554-line-20)">&#160;:&#160;2&#160;constat(s)&#160;bloquant(s),&#160;0&#160;avertissement(s),&#160;0&#160;dérogation(s).</text><text class="terminal-3810922554-r2" x="1342" y="508" textLength="12.2" clip-path="url(#terminal-3810922554-line-20)">
-</text><text class="terminal-3810922554-r4" x="0" y="532.4" textLength="109.8" clip-path="url(#terminal-3810922554-line-21)">$&#160;echo&#160;$?</text><text class="terminal-3810922554-r2" x="1342" y="532.4" textLength="12.2" clip-path="url(#terminal-3810922554-line-21)">
-</text><text class="terminal-3810922554-r4" x="0" y="556.8" textLength="12.2" clip-path="url(#terminal-3810922554-line-22)">1</text><text class="terminal-3810922554-r2" x="1342" y="556.8" textLength="12.2" clip-path="url(#terminal-3810922554-line-22)">
+    <g class="terminal-813318203-matrix">
+    <text class="terminal-813318203-r1" x="0" y="20" textLength="1159" clip-path="url(#terminal-813318203-line-0)">$&#160;lgpact&#160;--lang&#160;fr&#160;diff&#160;--base&#160;main&#160;--head&#160;cassante&#160;demo/scenario_migration/depot&#160;--sans-reseau</text><text class="terminal-813318203-r2" x="1342" y="20" textLength="12.2" clip-path="url(#terminal-813318203-line-0)">
+</text><text class="terminal-813318203-r1" x="0" y="44.4" textLength="146.4" clip-path="url(#terminal-813318203-line-1)">lgpact&#160;0.2.0</text><text class="terminal-813318203-r2" x="146.4" y="44.4" textLength="671" clip-path="url(#terminal-813318203-line-1)">&#160;·&#160;Comparaison&#160;de&#160;depot&#160;·&#160;révision&#160;cassante&#160;(base&#160;main)</text><text class="terminal-813318203-r2" x="1342" y="44.4" textLength="12.2" clip-path="url(#terminal-813318203-line-1)">
+</text><text class="terminal-813318203-r2" x="0" y="68.8" textLength="512.4" clip-path="url(#terminal-813318203-line-2)">1&#160;graphe(s)&#160;lu(s)&#160;dans&#160;5&#160;fichier(s)&#160;Python</text><text class="terminal-813318203-r2" x="1342" y="68.8" textLength="12.2" clip-path="url(#terminal-813318203-line-2)">
+</text><text class="terminal-813318203-r2" x="1342" y="93.2" textLength="12.2" clip-path="url(#terminal-813318203-line-3)">
+</text><text class="terminal-813318203-r2" x="0" y="117.6" textLength="780.8" clip-path="url(#terminal-813318203-line-4)">Tous&#160;les&#160;constats&#160;de&#160;la&#160;révision&#160;comparée,&#160;nouveaux&#160;et&#160;hérités&#160;:</text><text class="terminal-813318203-r2" x="1342" y="117.6" textLength="12.2" clip-path="url(#terminal-813318203-line-4)">
+</text><text class="terminal-813318203-r1" x="0" y="142" textLength="158.6" clip-path="url(#terminal-813318203-line-5)">Famille&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-813318203-r2" x="170.8" y="142" textLength="12.2" clip-path="url(#terminal-813318203-line-5)">┃</text><text class="terminal-813318203-r1" x="195.2" y="142" textLength="109.8" clip-path="url(#terminal-813318203-line-5)">Bloquants</text><text class="terminal-813318203-r2" x="317.2" y="142" textLength="12.2" clip-path="url(#terminal-813318203-line-5)">┃</text><text class="terminal-813318203-r1" x="341.6" y="142" textLength="170.8" clip-path="url(#terminal-813318203-line-5)">Avertissements</text><text class="terminal-813318203-r2" x="524.6" y="142" textLength="12.2" clip-path="url(#terminal-813318203-line-5)">┃</text><text class="terminal-813318203-r1" x="549" y="142" textLength="134.2" clip-path="url(#terminal-813318203-line-5)">Dérogations</text><text class="terminal-813318203-r2" x="1342" y="142" textLength="12.2" clip-path="url(#terminal-813318203-line-5)">
+</text><text class="terminal-813318203-r2" x="0" y="166.4" textLength="683.2" clip-path="url(#terminal-813318203-line-6)">━━━━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━</text><text class="terminal-813318203-r2" x="1342" y="166.4" textLength="12.2" clip-path="url(#terminal-813318203-line-6)">
+</text><text class="terminal-813318203-r2" x="0" y="190.8" textLength="683.2" clip-path="url(#terminal-813318203-line-7)">compatibilité&#160;│&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;1&#160;│&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;1&#160;│&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;0</text><text class="terminal-813318203-r2" x="1342" y="190.8" textLength="12.2" clip-path="url(#terminal-813318203-line-7)">
+</text><text class="terminal-813318203-r2" x="0" y="215.2" textLength="683.2" clip-path="url(#terminal-813318203-line-8)">présence&#160;&#160;&#160;&#160;&#160;&#160;│&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;0&#160;│&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;2&#160;│&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;0</text><text class="terminal-813318203-r2" x="1342" y="215.2" textLength="12.2" clip-path="url(#terminal-813318203-line-8)">
+</text><text class="terminal-813318203-r2" x="1342" y="239.6" textLength="12.2" clip-path="url(#terminal-813318203-line-9)">
+</text><text class="terminal-813318203-r3" x="0" y="264" textLength="97.6" clip-path="url(#terminal-813318203-line-10)">BLOQUANT</text><text class="terminal-813318203-r1" x="109.8" y="264" textLength="73.2" clip-path="url(#terminal-813318203-line-10)">LGA101</text><text class="terminal-813318203-r2" x="183" y="264" textLength="305" clip-path="url(#terminal-813318203-line-10)">&#160;Nœud&#160;supprimé&#160;ou&#160;renommé</text><text class="terminal-813318203-r2" x="1342" y="264" textLength="12.2" clip-path="url(#terminal-813318203-line-10)">
+</text><text class="terminal-813318203-r2" x="0" y="288.4" textLength="793" clip-path="url(#terminal-813318203-line-11)">&#160;&#160;src/frais/agent.py:64&#160;·&#160;graphe&#160;construire.graphe&#160;·&#160;nœud&#160;valider</text><text class="terminal-813318203-r2" x="1342" y="288.4" textLength="12.2" clip-path="url(#terminal-813318203-line-11)">
+</text><text class="terminal-813318203-r2" x="0" y="312.8" textLength="1329.8" clip-path="url(#terminal-813318203-line-12)">&#160;&#160;Le&#160;nœud&#160;«&#160;valider&#160;»&#160;a&#160;été&#160;supprimé&#160;ou&#160;renommé&#160;(renommé&#160;en&#160;«&#160;approuver&#160;»&#160;?).&#160;Des&#160;fils&#160;peuvent&#160;être&#160;en&#160;pause&#160;</text><text class="terminal-813318203-r2" x="1342" y="312.8" textLength="12.2" clip-path="url(#terminal-813318203-line-12)">
+</text><text class="terminal-813318203-r2" x="0" y="337.2" textLength="329.4" clip-path="url(#terminal-813318203-line-13)">sur&#160;ce&#160;nœud&#160;(interruption).</text><text class="terminal-813318203-r2" x="1342" y="337.2" textLength="12.2" clip-path="url(#terminal-813318203-line-13)">
+</text><text class="terminal-813318203-r2" x="0" y="361.6" textLength="1305.4" clip-path="url(#terminal-813318203-line-14)">&#160;&#160;Correction&#160;:&#160;Garder&#160;l&#x27;ancien&#160;nœud&#160;le&#160;temps&#160;que&#160;les&#160;fils&#160;en&#160;cours&#160;se&#160;terminent&#160;(il&#160;peut&#160;rediriger&#160;vers&#160;le&#160;</text><text class="terminal-813318203-r2" x="1342" y="361.6" textLength="12.2" clip-path="url(#terminal-813318203-line-14)">
+</text><text class="terminal-813318203-r2" x="0" y="386" textLength="1268.8" clip-path="url(#terminal-813318203-line-15)">nouveau),&#160;ou&#160;migrer&#160;les&#160;fils&#160;avant&#160;le&#160;déploiement,&#160;puis&#160;le&#160;retirer&#160;dans&#160;une&#160;version&#160;ultérieure.&#160;`lgpact&#160;</text><text class="terminal-813318203-r2" x="1342" y="386" textLength="12.2" clip-path="url(#terminal-813318203-line-15)">
+</text><text class="terminal-813318203-r2" x="0" y="410.4" textLength="585.6" clip-path="url(#terminal-813318203-line-16)">migrate&#160;--base&#160;REF`&#160;écrit&#160;le&#160;fragment&#160;à&#160;ajouter.</text><text class="terminal-813318203-r2" x="1342" y="410.4" textLength="12.2" clip-path="url(#terminal-813318203-line-16)">
+</text><text class="terminal-813318203-r4" x="0" y="434.8" textLength="158.6" clip-path="url(#terminal-813318203-line-17)">AVERTISSEMENT</text><text class="terminal-813318203-r1" x="170.8" y="434.8" textLength="73.2" clip-path="url(#terminal-813318203-line-17)">LGA102</text><text class="terminal-813318203-r2" x="244" y="434.8" textLength="402.6" clip-path="url(#terminal-813318203-line-17)">&#160;Clé&#160;d&#x27;état&#160;supprimée&#160;ou&#160;renommée</text><text class="terminal-813318203-r2" x="1342" y="434.8" textLength="12.2" clip-path="url(#terminal-813318203-line-17)">
+</text><text class="terminal-813318203-r2" x="0" y="459.2" textLength="829.6" clip-path="url(#terminal-813318203-line-18)">&#160;&#160;src/frais/agent.py:22&#160;·&#160;graphe&#160;construire.graphe&#160;·&#160;clé&#160;commentaire</text><text class="terminal-813318203-r2" x="1342" y="459.2" textLength="12.2" clip-path="url(#terminal-813318203-line-18)">
+</text><text class="terminal-813318203-r2" x="0" y="483.6" textLength="902.8" clip-path="url(#terminal-813318203-line-19)">&#160;&#160;La&#160;clé&#160;d&#x27;état&#160;«&#160;commentaire&#160;»&#160;(EtatDemande)&#160;a&#160;été&#160;supprimée&#160;ou&#160;renommée.</text><text class="terminal-813318203-r2" x="1342" y="483.6" textLength="12.2" clip-path="url(#terminal-813318203-line-19)">
+</text><text class="terminal-813318203-r2" x="0" y="508" textLength="1342" clip-path="url(#terminal-813318203-line-20)">&#160;&#160;Correction&#160;:&#160;Ajouter&#160;la&#160;nouvelle&#160;clé&#160;à&#160;côté&#160;de&#160;l&#x27;ancienne,&#160;lire&#160;les&#160;deux&#160;pendant&#160;la&#160;transition,&#160;puis&#160;retirer</text><text class="terminal-813318203-r2" x="1342" y="508" textLength="12.2" clip-path="url(#terminal-813318203-line-20)">
+</text><text class="terminal-813318203-r2" x="0" y="532.4" textLength="1220" clip-path="url(#terminal-813318203-line-21)">l&#x27;ancienne&#160;quand&#160;plus&#160;aucun&#160;fil&#160;ne&#160;l&#x27;utilise.&#160;`lgpact&#160;migrate&#160;--base&#160;REF`&#160;écrit&#160;la&#160;clé&#160;à&#160;redéclarer.</text><text class="terminal-813318203-r2" x="1342" y="532.4" textLength="12.2" clip-path="url(#terminal-813318203-line-21)">
+</text><text class="terminal-813318203-r2" x="1342" y="556.8" textLength="12.2" clip-path="url(#terminal-813318203-line-22)">
+</text><text class="terminal-813318203-r1" x="0" y="581.2" textLength="183" clip-path="url(#terminal-813318203-line-23)">Hérités&#160;de&#160;main</text><text class="terminal-813318203-r2" x="183" y="581.2" textLength="1110.2" clip-path="url(#terminal-813318203-line-23)">&#160;:&#160;2&#160;constat(s)&#160;déjà&#160;présent(s)&#160;dans&#160;la&#160;révision&#160;de&#160;référence,&#160;résumés&#160;par&#160;règle&#160;(détail&#160;:&#160;</text><text class="terminal-813318203-r2" x="1342" y="581.2" textLength="12.2" clip-path="url(#terminal-813318203-line-23)">
+</text><text class="terminal-813318203-r2" x="0" y="605.6" textLength="183" clip-path="url(#terminal-813318203-line-24)">`lgpact&#160;check`)</text><text class="terminal-813318203-r2" x="1342" y="605.6" textLength="12.2" clip-path="url(#terminal-813318203-line-24)">
+</text><text class="terminal-813318203-r2" x="0" y="630" textLength="841.8" clip-path="url(#terminal-813318203-line-25)">&#160;&#160;HÉRITÉ&#160;LGA605&#160;Effet&#160;du&#160;contrat&#160;sans&#160;évaluation&#160;:&#160;2&#160;avertissement(s)</text><text class="terminal-813318203-r2" x="1342" y="630" textLength="12.2" clip-path="url(#terminal-813318203-line-25)">
+</text><text class="terminal-813318203-r2" x="1342" y="654.4" textLength="12.2" clip-path="url(#terminal-813318203-line-26)">
+</text><text class="terminal-813318203-r3" x="0" y="678.8" textLength="146.4" clip-path="url(#terminal-813318203-line-27)">Porte&#160;fermée</text><text class="terminal-813318203-r2" x="146.4" y="678.8" textLength="1195.6" clip-path="url(#terminal-813318203-line-27)">&#160;:&#160;1&#160;constat(s)&#160;bloquant(s)&#160;nouveau(x),&#160;1&#160;avertissement(s)&#160;nouveau(x),&#160;0&#160;dérogation(s)&#160;nouvelle(s)</text><text class="terminal-813318203-r2" x="1342" y="678.8" textLength="12.2" clip-path="url(#terminal-813318203-line-27)">
+</text><text class="terminal-813318203-r2" x="0" y="703.2" textLength="1220" clip-path="url(#terminal-813318203-line-28)">;&#160;hérités&#160;de&#160;main&#160;(ne&#160;ferment&#160;pas&#160;cette&#160;porte)&#160;:&#160;0&#160;bloquant(s),&#160;2&#160;avertissement(s),&#160;0&#160;dérogation(s).</text><text class="terminal-813318203-r2" x="1342" y="703.2" textLength="12.2" clip-path="url(#terminal-813318203-line-28)">
+</text><text class="terminal-813318203-r5" x="0" y="727.6" textLength="109.8" clip-path="url(#terminal-813318203-line-29)">$&#160;echo&#160;$?</text><text class="terminal-813318203-r2" x="1342" y="727.6" textLength="12.2" clip-path="url(#terminal-813318203-line-29)">
+</text><text class="terminal-813318203-r5" x="0" y="752" textLength="12.2" clip-path="url(#terminal-813318203-line-30)">1</text><text class="terminal-813318203-r2" x="1342" y="752" textLength="12.2" clip-path="url(#terminal-813318203-line-30)">
 </text>
     </g>
     </g>

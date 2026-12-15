@@ -6,6 +6,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from lgpact.langue import t
+
 GRAVITES = {"bloquant", "avertissement", "desactivee"}
 EXCLUSIONS_PAR_DEFAUT = [
     ".git/**",
@@ -76,7 +78,9 @@ class EffetDeclare:
 
     @property
     def designation(self) -> str:
-        return f"l'outil `{self.outil}`" if self.outil else f"l'effet `{self.appel}`"
+        if self.outil:
+            return t(f"l'outil `{self.outil}`", f"the tool `{self.outil}`")
+        return t(f"l'effet `{self.appel}`", f"the side effect `{self.appel}`")
 
     def correspond(self, texte: str) -> bool:
         if not self.appel:
@@ -151,7 +155,10 @@ def lire_table(table: dict, source: str) -> Configuration:
     for code, gravite in (table.get("gravites") or {}).items():
         if gravite not in GRAVITES:
             config.erreurs.append(
-                f"{source} : gravité « {gravite} » inconnue pour {code} ({', '.join(sorted(GRAVITES))})"
+                t(
+                    f"{source} : gravité « {gravite} » inconnue pour {code} ({', '.join(sorted(GRAVITES))})",
+                    f"{source}: unknown severity “{gravite}” for {code} ({', '.join(sorted(GRAVITES))})",
+                )
             )
             continue
         config.gravites[str(code).upper()] = gravite
@@ -185,14 +192,19 @@ class _Lecteur:
     def __init__(self, table: object, ou: str, source: str, erreurs: list[str], connues: set[str]):
         self.ou, self.source, self.erreurs = ou, source, erreurs
         if not isinstance(table, dict):
-            self.erreur(f"{ou} doit être une table")
+            self.erreur(t(f"{ou} doit être une table", f"{ou} must be a table"))
             table = {}
         self.table = table
         for cle in sorted(set(table) - connues):
-            self.erreur(f"clé inconnue « {cle} » dans {ou} ({', '.join(sorted(connues))})")
+            self.erreur(
+                t(
+                    f"clé inconnue « {cle} » dans {ou} ({', '.join(sorted(connues))})",
+                    f"unknown key “{cle}” in {ou} ({', '.join(sorted(connues))})",
+                )
+            )
 
     def erreur(self, message: str) -> None:
-        self.erreurs.append(f"{self.source} : {message}")
+        self.erreurs.append(t(f"{self.source} : {message}", f"{self.source}: {message}"))
 
     def lire(self, cle: str, genre: type, defaut, attendu: str):
         if cle not in self.table:
@@ -200,20 +212,22 @@ class _Lecteur:
         valeur = self.table[cle]
         # bool est un int en Python : `duree_fil_jours = true` n'est pas un nombre de jours.
         if not isinstance(valeur, genre) or (genre is int and isinstance(valeur, bool)):
-            self.erreur(f"{self.ou}.{cle} doit être {attendu}")
+            self.erreur(t(f"{self.ou}.{cle} doit être {attendu}", f"{self.ou}.{cle} must be {attendu}"))
             return defaut
         return valeur
 
     def texte(self, cle: str) -> str:
-        return self.lire(cle, str, "", "une chaîne")
+        return self.lire(cle, str, "", t("une chaîne", "a string"))
 
     def booleen(self, cle: str, defaut: bool | None = None) -> bool | None:
-        return self.lire(cle, bool, defaut, "true ou false")
+        return self.lire(cle, bool, defaut, t("true ou false", "true or false"))
 
     def jours(self, cle: str) -> int | None:
-        valeur = self.lire(cle, int, None, "un nombre entier de jours")
+        valeur = self.lire(cle, int, None, t("un nombre entier de jours", "a whole number of days"))
         if valeur is not None and valeur <= 0:
-            self.erreur(f"{self.ou}.{cle} doit être supérieur à zéro")
+            self.erreur(
+                t(f"{self.ou}.{cle} doit être supérieur à zéro", f"{self.ou}.{cle} must be greater than zero")
+            )
             return None
         return valeur
 
@@ -225,25 +239,48 @@ def lire_contrat(brut: object, source: str, erreurs: list[str]) -> Contrat:
         objectif=lecteur.texte("objectif"),
         duree_fil_jours=lecteur.jours("duree_fil_jours"),
     )
-    effets = lecteur.lire("effets", list, [], "une liste de tables ([[contrat.effets]])")
+    effets = lecteur.lire(
+        "effets",
+        list,
+        [],
+        t("une liste de tables ([[contrat.effets]])", "a list of tables ([[contrat.effets]])"),
+    )
     for rang, brut_effet in enumerate(effets, start=1):
-        ou = f"[[contrat.effets]] n° {rang}"
+        ou = t(f"[[contrat.effets]] n° {rang}", f"[[contrat.effets]] #{rang}")
         l_effet = _Lecteur(brut_effet, ou, source, erreurs, CLES_EFFET)
         appel = sans_arguments(l_effet.texte("appel").strip()).removesuffix("()").lstrip(".")
         outil = l_effet.texte("outil").strip()
         if not appel and not outil:
-            l_effet.erreur(f"{ou} n'a pas de champ `appel` ni de champ `outil`")
+            l_effet.erreur(
+                t(
+                    f"{ou} n'a pas de champ `appel` ni de champ `outil`",
+                    f"{ou} has neither an `appel` nor an `outil` field",
+                )
+            )
             continue
         if appel and outil:
             l_effet.erreur(
-                f"{ou} déclare à la fois `appel` et `outil` : un effet se déclare par l'un ou par l'autre"
+                t(
+                    f"{ou} déclare à la fois `appel` et `outil` : un effet se déclare par l'un ou par l'autre",
+                    f"{ou} sets both `appel` and `outil`: declare an effect with one or the other",
+                )
             )
             continue
         if appel and any(e.appel == appel for e in contrat.effets):
-            l_effet.erreur(f"{ou} : l'appel « {appel} » est déclaré deux fois")
+            l_effet.erreur(
+                t(
+                    f"{ou} : l'appel « {appel} » est déclaré deux fois",
+                    f"{ou}: call “{appel}” is declared twice",
+                )
+            )
             continue
         if outil and any(e.outil == outil for e in contrat.effets):
-            l_effet.erreur(f"{ou} : l'outil « {outil} » est déclaré deux fois")
+            l_effet.erreur(
+                t(
+                    f"{ou} : l'outil « {outil} » est déclaré deux fois",
+                    f"{ou}: tool “{outil}” is declared twice",
+                )
+            )
             continue
         contrat.effets.append(
             EffetDeclare(
@@ -257,9 +294,16 @@ def lire_contrat(brut: object, source: str, erreurs: list[str]) -> Contrat:
         )
     if "donnees" in lecteur.table:
         l_donnees = _Lecteur(lecteur.table["donnees"], "[contrat.donnees]", source, erreurs, CLES_DONNEES)
-        cles = l_donnees.lire("cles_personnelles", list, None, "une liste de noms de clés")
+        cles = l_donnees.lire(
+            "cles_personnelles", list, None, t("une liste de noms de clés", "a list of key names")
+        )
         if cles is not None and not all(isinstance(c, str) and c for c in cles):
-            l_donnees.erreur("[contrat.donnees].cles_personnelles doit être une liste de noms de clés")
+            l_donnees.erreur(
+                t(
+                    "[contrat.donnees].cles_personnelles doit être une liste de noms de clés",
+                    "[contrat.donnees].cles_personnelles must be a list of key names",
+                )
+            )
             cles = None
         contrat.donnees = DonneesDeclarees(
             cles_personnelles=cles,
@@ -275,7 +319,9 @@ def lire_contrat(brut: object, source: str, erreurs: list[str]) -> Contrat:
             en_ci=bool(l_eval.booleen("en_ci", False)),
             suite=l_eval.texte("suite").strip(),
         )
-    versions = lecteur.lire("versions", dict, {}, "une table paquet = version")
+    versions = lecteur.lire(
+        "versions", dict, {}, t("une table paquet = version", "a table of package = version")
+    )
     contrat.versions = {str(paquet): str(version) for paquet, version in versions.items()}
     return contrat
 
@@ -290,12 +336,19 @@ def charger(racine: Path, fichier: Path | None = None) -> Configuration:
     for chemin, est_pyproject in candidats:
         if not chemin.is_file():
             if fichier is not None:
-                raise FileNotFoundError(f"fichier de configuration introuvable : {chemin}")
+                raise FileNotFoundError(
+                    t(
+                        f"fichier de configuration introuvable : {chemin}",
+                        f"configuration file not found: {chemin}",
+                    )
+                )
             continue
         try:
             donnees = tomllib.loads(chemin.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError as erreur:
-            raise ValueError(f"{chemin} : TOML invalide ({erreur})") from erreur
+            raise ValueError(
+                t(f"{chemin} : TOML invalide ({erreur})", f"{chemin}: invalid TOML ({erreur})")
+            ) from erreur
         if est_pyproject:
             table = donnees.get("tool", {}).get("lgpact")
             if table is None:
