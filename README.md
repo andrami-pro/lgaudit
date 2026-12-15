@@ -22,13 +22,13 @@ A LangGraph agent that asks a human for approval pauses on `interrupt()`. The th
 
 ```text
 $ uv run --with "langgraph==1.3.3" python demo/paused_threads.py
-same graph                                   result={'request': 'refund #42 -> approved', 'note': 'drafted'}  emails_sent=2
-node renamed review -> approve               result={'request': 'refund #42', 'note': 'drafted'}  emails_sent=1
-renamed, old name kept (lgpact migrate)      result={'request': 'refund #42 -> approved', 'note': 'drafted'}  emails_sent=2
-state key 'note' removed                     result={'request': 'refund #42 -> approved'}  emails_sent=2
+same graph                               answer=approved  emails_sent=2
+node renamed review -> approve           answer=LOST      emails_sent=1
+renamed + old name kept (lgpact migrate) answer=approved  emails_sent=2
+state key 'note' removed                 answer=approved  emails_sent=2
 ```
 
-**2. Put a side effect before `interrupt()`.** On resume, LangGraph replays the node from the start, so the side effect runs twice (`emails_sent=2` above). That is an email, a payment or a billed query sent twice. LangGraph [documents it](https://docs.langchain.com/oss/python/langgraph/interrupts#side-effects-called-before-interrupt-must-be-idempotent). Nothing stops it in review.
+**2. Put a side effect before `interrupt()`.** On resume, LangGraph replays the node from the start, so the side effect runs twice (`emails_sent=2` above: one email when the thread paused, one more on resume). That is an email, a payment or a billed query sent twice. LangGraph [documents it](https://docs.langchain.com/oss/python/langgraph/interrupts#side-effects-called-before-interrupt-must-be-idempotent). Nothing stops it in review.
 
 Tests rarely catch either: they start fresh threads, not threads paused by the previous version.
 

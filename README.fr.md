@@ -22,13 +22,13 @@ Un agent LangGraph qui demande une validation humaine se met en pause sur `inter
 
 ```text
 $ uv run --with "langgraph==1.3.3" python demo/paused_threads.py
-same graph                                   result={'request': 'refund #42 -> approved', 'note': 'drafted'}  emails_sent=2
-node renamed review -> approve               result={'request': 'refund #42', 'note': 'drafted'}  emails_sent=1
-renamed, old name kept (lgpact migrate)      result={'request': 'refund #42 -> approved', 'note': 'drafted'}  emails_sent=2
-state key 'note' removed                     result={'request': 'refund #42 -> approved'}  emails_sent=2
+same graph                               answer=approved  emails_sent=2
+node renamed review -> approve           answer=LOST      emails_sent=1
+renamed + old name kept (lgpact migrate) answer=approved  emails_sent=2
+state key 'note' removed                 answer=approved  emails_sent=2
 ```
 
-**2. Placer un effet de bord avant `interrupt()`.** À la reprise, LangGraph rejoue le nœud depuis le début : l'effet s'exécute deux fois (`emails_sent=2` ci-dessus). Un e-mail, un paiement ou une requête facturée part deux fois. LangGraph [le documente](https://docs.langchain.com/oss/python/langgraph/interrupts#side-effects-called-before-interrupt-must-be-idempotent), mais rien ne l'arrête en revue.
+**2. Placer un effet de bord avant `interrupt()`.** À la reprise, LangGraph rejoue le nœud depuis le début : l'effet s'exécute deux fois (`emails_sent=2` ci-dessus : un e-mail à la mise en pause, un autre à la reprise). Un e-mail, un paiement ou une requête facturée part deux fois. LangGraph [le documente](https://docs.langchain.com/oss/python/langgraph/interrupts#side-effects-called-before-interrupt-must-be-idempotent), mais rien ne l'arrête en revue.
 
 Les tests le voient rarement : ils démarrent des fils neufs, pas des fils mis en pause par la version précédente.
 

@@ -53,10 +53,11 @@ def scenario(label, new_graph):
     build(State, "review").compile(checkpointer=checkpointer).invoke({"request": "refund #42"}, config)
     resumed = new_graph.compile(checkpointer=checkpointer)
     result = resumed.invoke(Command(resume="approved"), config)
-    print(f"{label:<44} result={result}  emails_sent={len(emails_sent)}")
+    approved = "approved" if "approved" in result["request"] else "LOST"
+    print(f"{label:<40} answer={approved:<9} emails_sent={len(emails_sent)}")
 
 
 scenario("same graph", build(State, "review"))
 scenario("node renamed review -> approve", build(State, "approve"))
-scenario("renamed, old name kept (lgpact migrate)", build(State, "approve", alias="review"))
+scenario("renamed + old name kept (lgpact migrate)", build(State, "approve", alias="review"))
 scenario("state key 'note' removed", build(StateWithoutNote, "review"))
