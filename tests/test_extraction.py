@@ -1,6 +1,6 @@
 """Le modèle du graphe extrait du code, sans l'exécuter."""
 
-from lgaudit.modele import END, START
+from lgpact.modele import END, START
 
 
 def test_noeuds_aretes_et_conditionnelles(projet):

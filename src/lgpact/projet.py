@@ -1,0 +1,511 @@
+"""Lecture d'un projet audité : fichiers, graphes, et signaux transverses (traces, purge, évals, CI…)."""
+
+from __future__ import annotations
+
+import ast
+import fnmatch
+import json
+import os
+import re
+from pathlib import Path
+
+from lgpact import heuristiques as h
+from lgpact.config import Configuration
+from lgpact.extraction import Index, est_test, extraire_graphes, indexer, texte
+from lgpact.modele import Endroit, Projet
+
+TEXTES = {".py", ".toml", ".yaml", ".yml", ".json", ".cfg", ".ini", ".sql", ".txt", ".sh"}
+NOMS_TEXTES = {"Dockerfile", "Makefile", "Procfile", "Jenkinsfile", "justfile"}
+TAILLE_MAX = 1_000_000
+
+PURGE = re.compile(
+    r"delete_thread|adelete_thread|\bprune\b|\bpurge|purger|r[ée]tention|\bretention\b|\bttl\b|time_to_live|"
+    r"expire_after|delete\s+from\s+checkpoint",
+    re.IGNORECASE,
+)
+TRACES = re.compile(
+    r"LANGSMITH_TRACING|LANGCHAIN_TRACING_V2|LANGSMITH_API_KEY|LANGCHAIN_API_KEY|LANGFUSE_(?:PUBLIC|SECRET)_KEY|"
+    r"LANGFUSE_HOST|from\s+langfuse|import\s+langfuse|from\s+opentelemetry|import\s+opentelemetry|"
+    r"OTEL_EXPORTER_OTLP|@traceable|from\s+langsmith\s+import\s+traceable|traceloop|openinference|"
+    r"phoenix\.otel|mlflow\.langchain\.autolog|arize",
+)
+MASQUAGE = re.compile(
+    r"HIDE_INPUTS|HIDE_OUTPUTS|hide_inputs|hide_outputs|create_anonymizer|anonymizer|\bmask\s*=|"
+    r"CAPTURE_MESSAGE_CONTENT\s*=\s*[\"']?false|TRACELOOP_TRACE_CONTENT\s*=\s*[\"']?false|process_inputs|"
+    r"process_outputs",
+    re.IGNORECASE,
+)
+# Ce qui masque le champ d'erreur d'une trace, où part la valeur passée à interrupt() (LGA305) :
+# l'anonymiseur du client LangSmith, ou un traceur qui remplace le rendu de l'erreur.
+MASQUAGE_ERREURS = re.compile(r"\banonymizer\s*=|create_anonymizer|_get_stacktrace")
+# Une purge observable : un appel qui supprime des fils, une requête qui vide les points de reprise.
+APPELS_PURGE = {"delete_thread", "adelete_thread", "prune", "aprune", "delete_for_runs", "adelete_for_runs"}
+REQUETE_PURGE = re.compile(r"delete\s+from\s+[\w.\"`]*(checkpoint|writes|thread)", re.IGNORECASE)
+TTL = re.compile(r"\bttl\b|time_to_live|expire_after|default_ttl|sweep_interval", re.IGNORECASE)
+TACHE = re.compile(r"(?:^|/)evals/(?!\.)[^/]+/tasks/(?!\.)[^/]+/Task\.md$")
+EFFET_DE_TACHE = re.compile(
+    r"^[\s>*-]*\**\s*Effets?\s+du\s+contrat\s*\**\s*:\s*\**\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE
+)
+EVALS_CODE = re.compile(
+    r"from\s+langsmith(?:\.evaluation)?\s+import\s+[^\n]*\b(?:a?evaluate|Client)\b|\baevaluate\(|\bevaluate\(|"
+    r"import\s+(?:openevals|agentevals|deepeval|ragas)|from\s+(?:openevals|agentevals|deepeval|ragas)",
+)
+FICHIERS_CI = (
+    ".github/workflows/",
+    ".gitlab-ci.yml",
+    "azure-pipelines.yml",
+    "Jenkinsfile",
+    ".circleci/",
+    "bitbucket-pipelines.yml",
+    ".woodpecker",
+    ".drone.yml",
+    "cloudbuild.yaml",
+    "cloudbuild.yml",
+)
+FOURNISSEURS = re.compile(r"^(langchain_(?!core)\w+|langchain\.chat_models|langchain_community\.chat_models)")
+CONTEXTE_PURGE = re.compile(r"checkpoint|thread|saver|\bfils?\b|langgraph", re.IGNORECASE)
+DOSSIERS_EVALS = {"evals", "eval", "evaluation", "evaluations", "evaluators"}
+DEPENDANCES = ("pyproject.toml", "uv.lock", "poetry.lock", "Pipfile.lock", "pdm.lock")
+# Ce que lgpact ne modélise pas : l'API fonctionnelle et les agents préfabriqués (LGA003).
+PAQUETS_AGENTS = re.compile(r"^(langgraph|langchain|deepagents)(\b|_)")
+DECORATEURS_FONCTIONNELS = {"entrypoint", "task"}
+AGENTS_PREFABRIQUES = {"create_agent", "create_react_agent", "create_deep_agent"}
+
+
+TABLE_LGPACT = re.compile(r"^\[\[?tool\.lgpact\b[^\n]*\n(?:(?!\[)[^\n]*\n?)*", re.MULTILINE)
+
+
+def sans_config_lgpact(relatif: str, contenu: str) -> str:
+    """Le texte d'un fichier sans la configuration de lgpact, à lignes constantes.
+
+    Le contrat déclare une rétention (`retention_jours`) et une dérogation peut parler de purge : ce
+    sont des intentions, pas la preuve qu'une purge existe dans le projet.
+    """
+    if relatif == "lgpact.toml":
+        return ""
+    if relatif.rsplit("/", 1)[-1] == "pyproject.toml":
+        return TABLE_LGPACT.sub(lambda m: "\n" * m.group(0).count("\n"), contenu)
+    return contenu
+
+
+def exclu(relatif: str, motifs: list[str]) -> bool:
+    return any(fnmatch.fnmatch(relatif, m) or fnmatch.fnmatch(relatif + "/", m) for m in motifs)
+
+
+def lister(racine: Path, motifs: list[str]) -> list[str]:
+    fichiers: list[str] = []
+    for dossier, sous, noms in os.walk(racine):
+        rel_dossier = os.path.relpath(dossier, racine)
+        rel_dossier = "" if rel_dossier == "." else rel_dossier.replace(os.sep, "/")
+        sous[:] = sorted(
+            d for d in sous if d != ".git" and not exclu(f"{rel_dossier}/{d}/x".lstrip("/"), motifs)
+        )
+        for nom in sorted(noms):
+            relatif = f"{rel_dossier}/{nom}".lstrip("/")
+            if not exclu(relatif, motifs):
+                fichiers.append(relatif)
+    return fichiers
+
+
+def lire(racine: Path, relatif: str) -> str | None:
+    chemin = racine / relatif
+    try:
+        if chemin.stat().st_size > TAILLE_MAX:
+            return None
+        return chemin.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def lire_projet(racine: Path, config: Configuration) -> Projet:
+    racine = racine.resolve()
+    projet = Projet(racine=str(racine))
+    fichiers = lister(racine, config.exclusions)
+    textes: dict[str, str] = {}
+    for relatif in fichiers:
+        nom = relatif.rsplit("/", 1)[-1]
+        suffixe = os.path.splitext(nom)[1]
+        if (
+            suffixe in TEXTES
+            or nom in NOMS_TEXTES
+            or nom.startswith(".env")
+            or relatif.startswith(FICHIERS_CI)
+        ):
+            contenu = lire(racine, relatif)
+            if contenu is not None:
+                textes[relatif] = contenu
+
+    # ---------------------------------------------------------------- graphes
+    modules = []
+    for relatif, contenu in textes.items():
+        if not relatif.endswith(".py"):
+            continue
+        projet.fichiers_python.append(relatif)
+        try:
+            modules.append(indexer(relatif, contenu))
+        except (SyntaxError, ValueError) as erreur:
+            projet.erreurs_lecture.append(f"{relatif} : illisible ({erreur.__class__.__name__})")
+    index = Index(modules, config.contrat)
+    for module in modules:
+        if est_test(module.chemin):
+            continue
+        if "StateGraph" not in module.source:
+            continue
+        projet.graphes.extend(extraire_graphes(module, index))
+
+    # ---------------------------------------------------------------- plateforme LangGraph
+    # Les graphes déclarés dans langgraph.json reçoivent le checkpointer Postgres de la plateforme.
+    if "langgraph.json" in textes:
+        projet.plateforme = True
+        try:
+            donnees = json.loads(textes["langgraph.json"])
+        except json.JSONDecodeError:
+            donnees = {}
+        checkpointer = donnees.get("checkpointer") or {}
+        ttl = checkpointer.get("ttl") if isinstance(checkpointer, dict) else None
+        projet.plateforme_ttl = bool(ttl)
+        if projet.plateforme_ttl:
+            projet.purge.append("langgraph.json : checkpointer.ttl")
+        minutes = ttl.get("default_ttl") if isinstance(ttl, dict) else None
+        if isinstance(minutes, int | float) and not isinstance(minutes, bool) and minutes > 0:
+            projet.retention_jours = minutes / 1440  # `default_ttl` est en minutes
+            projet.retention_source = "langgraph.json"
+        declares = set()
+        for cible in (donnees.get("graphs") or {}).values():
+            chemin = cible.get("path", "") if isinstance(cible, dict) else str(cible)
+            declares.add(chemin.split(":")[0].removeprefix("./"))
+        for g in projet.graphes:
+            if g.compile and g.checkpointer.genre == "absent" and g.fichier in declares:
+                g.checkpointer.genre = "plateforme"
+
+    # ---------------------------------------------------------------- signaux textuels
+    for relatif, contenu in textes.items():
+        if relatif.endswith((".lock", ".md")) or relatif == "langgraph.json":
+            continue
+        if "recursion_limit" in contenu:
+            projet.recursion_limit = True
+        if (
+            relatif.endswith(".py")
+            or relatif.startswith(".env")
+            or "/.env" in relatif
+            or relatif.endswith((".toml", ".yaml", ".yml", ".json", ".sql", ".cfg", ".ini"))
+            or relatif.rsplit("/", 1)[-1] in NOMS_TEXTES
+        ):
+            hors_config = sans_config_lgpact(relatif, contenu)
+            for m in PURGE.finditer(hors_config) if CONTEXTE_PURGE.search(hors_config) else []:
+                projet.purge.append(
+                    f"{relatif}:{hors_config.count(chr(10), 0, m.start()) + 1} ({m.group(0)})"
+                )
+            # Hors configuration de lgpact aussi : un appel déclaré au contrat n'est pas une trace.
+            for m in TRACES.finditer(hors_config):
+                projet.traces.append(f"{relatif}:{contenu.count(chr(10), 0, m.start()) + 1} ({m.group(0)})")
+            for m in MASQUAGE.finditer(hors_config):
+                projet.masquage.append(f"{relatif}:{contenu.count(chr(10), 0, m.start()) + 1} ({m.group(0)})")
+            for m in MASQUAGE_ERREURS.finditer(hors_config) if not est_test(relatif) else []:
+                projet.masquage_erreurs.append(
+                    f"{relatif}:{contenu.count(chr(10), 0, m.start()) + 1} ({m.group(0)})"
+                )
+        if relatif.startswith(FICHIERS_CI) or relatif in FICHIERS_CI:
+            projet.fichiers_ci.append(relatif)
+        if relatif.endswith(".py") and EVALS_CODE.search(contenu) and "lgpact" not in relatif:
+            projet.evals.append(relatif)
+
+    for relatif in fichiers:
+        nom = relatif.rsplit("/", 1)[-1]
+        if nom in DEPENDANCES or re.fullmatch(r"requirements[\w.-]*\.(txt|in)", nom):
+            projet.fichiers_dependances.append(relatif)
+        parties = relatif.split("/")
+        bas = [p.lower() for p in parties]
+        indice = next((i for i, p in enumerate(bas[:-1]) if p in DOSSIERS_EVALS), None)
+        if indice is not None:
+            projet.evals.append("/".join(parties[: indice + 1]))
+        elif (
+            re.search(r"(^|[_/])evals?([_.]|$)", bas[-1])
+            and bas[-1].endswith((".py", ".yaml", ".yml", ".jsonl"))
+        ) or bas[-1].startswith("promptfooconfig"):
+            projet.evals.append(relatif)
+    # Le jeu d'évaluation déclaré au contrat compte, quel que soit son nom.
+    jeu = config.contrat.evaluation.jeu.removeprefix("./").rstrip("/") if config.contrat else ""
+    if jeu and any(f == jeu or f.startswith(jeu + "/") for f in fichiers):
+        projet.evals.append(jeu)
+    projet.evals = sorted(set(projet.evals))
+
+    # ---------------------------------------------------------------- tâches d'évaluation (LGA605)
+    suite = config.contrat.evaluation.suite.removeprefix("./").rstrip("/") if config.contrat else ""
+    for relatif in fichiers:
+        dans_la_suite = relatif.startswith(f"{suite}/tasks/") and relatif.count("/") == suite.count("/") + 3
+        if not (dans_la_suite and relatif.endswith("/Task.md") if suite else TACHE.search(relatif)):
+            continue
+        projet.taches[relatif] = effets_nommes(lire(racine, relatif) or "")
+
+    # ---------------------------------------------------------------- purges observables
+    _purges_observees(modules, textes, projet)
+
+    # ---------------------------------------------------------------- évals lancées en CI
+    if projet.evals and projet.fichiers_ci:
+        makefile = textes.get("Makefile", "")
+        for ci in projet.fichiers_ci:
+            contenu = textes.get(ci, "")
+            if re.search(r"eval", contenu, re.IGNORECASE) or (jeu and jeu in contenu):
+                projet.evals_en_ci.append(ci)
+                continue
+            for cible in re.findall(r"make\s+([\w-]+)", contenu):
+                if _cible_make_lance_evals(makefile, cible):
+                    projet.evals_en_ci.append(f"{ci} (make {cible})")
+                    break
+
+    # ---------------------------------------------------------------- journaux et modèles
+    for module in modules:
+        if est_test(module.chemin):
+            continue
+        _signaux_code(module, projet, config)
+    return projet
+
+
+def effets_nommes(tache: str) -> list[str]:
+    """Les effets qu'un Task.md déclare couvrir : `Effet du contrat : client.query` (plusieurs possibles)."""
+    nommes: list[str] = []
+    for ligne in EFFET_DE_TACHE.findall(tache):
+        for morceau in re.split(r"[,;]| et ", ligne):
+            appel = morceau.strip().strip("`*. ").removesuffix("()")
+            for prefixe in ("self.", "cls."):
+                appel = appel.removeprefix(prefixe)
+            if appel:
+                nommes.append(appel)
+    return list(dict.fromkeys(nommes))
+
+
+def _purges_observees(modules: list, textes: dict[str, str], projet: Projet) -> None:
+    """Les purges qu'on peut constater, pas seulement lire dans un nom (LGA302 avec `retention_jours`).
+
+    Compte : le TTL de langgraph.json ; un TTL passé au checkpointer ou écrit dans un fichier de
+    configuration ; un appel de purge (`delete_thread`, `DELETE FROM checkpoints`…) au niveau d'un
+    module, ou dans une fonction que le projet appelle ou qu'un fichier de CI, un Makefile ou un
+    script nomme. Une fonction de purge que rien n'appelle ne purge rien.
+    """
+    if projet.plateforme_ttl:
+        projet.purges_observees.append("langgraph.json : checkpointer.ttl")
+    hors_tests = [m for m in modules if not est_test(m.chemin)]
+    fonctions: dict[str, str] = {}  # nom de la fonction qui purge -> « fichier:ligne (appel) »
+
+    def purge_dans(appel: ast.Call) -> str:
+        nom = texte(appel.func)
+        court = nom.split(".")[-1]
+        if court in APPELS_PURGE or nom.endswith(("threads.delete", "threads.adelete")):
+            return court if court in APPELS_PURGE else "threads.delete"
+        arguments = [*appel.args, *(kw.value for kw in appel.keywords)]
+        for n in (x for a in arguments for x in ast.walk(a)):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and REQUETE_PURGE.search(n.value):
+                return "DELETE FROM"
+        if re.search(r"saver|checkpoint", nom, re.IGNORECASE) and any(
+            kw.arg and TTL.search(kw.arg) for kw in appel.keywords
+        ):
+            return "ttl"
+        return ""
+
+    def visiter(noeud: ast.AST, fonction: ast.AST | None, module) -> None:
+        for enfant in ast.iter_child_nodes(noeud):
+            if isinstance(enfant, ast.FunctionDef | ast.AsyncFunctionDef):
+                visiter(enfant, enfant, module)
+                continue
+            if isinstance(enfant, ast.Call) and (quoi := purge_dans(enfant)):
+                ou = f"{module.chemin}:{enfant.lineno} ({quoi})"
+                if fonction is None or quoi == "ttl":
+                    projet.purges_observees.append(ou)  # exécuté au chargement, ou TTL posé à la construction
+                else:
+                    fonctions.setdefault(fonction.name, ou)  # type: ignore[attr-defined]
+            visiter(enfant, fonction, module)
+
+    for module in hors_tests:
+        visiter(module.arbre, None, module)
+
+    for nom, ou in fonctions.items():
+        appelant = _reference(hors_tests, nom)
+        if not appelant:
+            motif = re.compile(rf"\b{re.escape(nom)}\b")
+            appelant = next(
+                (
+                    relatif
+                    for relatif, contenu in textes.items()
+                    if not relatif.endswith((".py", ".md", ".lock"))
+                    and relatif != "lgpact.toml"
+                    and motif.search(sans_config_lgpact(relatif, contenu))
+                ),
+                "",
+            )
+        if appelant:
+            projet.purges_observees.append(f"{ou}, dans `{nom}`, appelée depuis {appelant}")
+        else:
+            projet.purges_non_appelees.append(f"`{nom}`, {ou.split(' ')[0]}")
+
+    for relatif, contenu in textes.items():
+        if relatif.endswith((".py", ".md", ".lock")) or relatif in {"lgpact.toml", "langgraph.json"}:
+            continue
+        hors_config = sans_config_lgpact(relatif, contenu)
+        m = REQUETE_PURGE.search(hors_config) or (
+            TTL.search(hors_config) if CONTEXTE_PURGE.search(hors_config) else None
+        )
+        if m:
+            projet.purges_observees.append(
+                f"{relatif}:{hors_config.count(chr(10), 0, m.start()) + 1} ({m.group(0)})"
+            )
+
+
+def _reference(modules: list, nom: str) -> str:
+    """Où le projet cite la fonction `nom` (appel, tâche planifiée…), hors de son propre corps."""
+    for module in modules:
+        propres: set[int] = set()
+        for f in ast.walk(module.arbre):
+            if isinstance(f, ast.FunctionDef | ast.AsyncFunctionDef) and f.name == nom:
+                propres.update(id(n) for n in ast.walk(f))
+        for n in ast.walk(module.arbre):
+            cite = (isinstance(n, ast.Name) and n.id == nom) or (
+                isinstance(n, ast.Attribute) and n.attr == nom
+            )
+            if cite and id(n) not in propres:
+                return f"{module.chemin}:{n.lineno}"
+    return ""
+
+
+def _cible_make_lance_evals(makefile: str, cible: str, profondeur: int = 0) -> bool:
+    if not makefile or profondeur > 3:
+        return False
+    m = re.search(rf"^{re.escape(cible)}\s*:([^\n]*)\n((?:\t[^\n]*\n?)*)", makefile, re.MULTILINE)
+    if not m:
+        return False
+    prerequis, recette = m.group(1), m.group(2)
+    if re.search(r"eval", recette, re.IGNORECASE):
+        return True
+    return any(_cible_make_lance_evals(makefile, p, profondeur + 1) for p in prerequis.split())
+
+
+def _importe_de_agents(module, nom_pointe: str) -> bool:
+    """Vrai si ce nom (`create_agent`, `func.entrypoint`) vient de langgraph, langchain ou deepagents."""
+    racine = nom_pointe.split(".")[0]
+    source = module.imports.get(racine, ("", ""))[0] or module.modules_importes.get(racine, "")
+    return bool(PAQUETS_AGENTS.match(source))
+
+
+def _non_modelises(module, projet: Projet) -> None:
+    fonctionnels: list[tuple[int, str]] = []
+    dans_add_node: set[int] = set()
+    for noeud in ast.walk(module.arbre):
+        if isinstance(noeud, ast.FunctionDef | ast.AsyncFunctionDef):
+            for decorateur in noeud.decorator_list:
+                cible = decorateur.func if isinstance(decorateur, ast.Call) else decorateur
+                nom = texte(cible)
+                if nom.split(".")[-1] in DECORATEURS_FONCTIONNELS and _importe_de_agents(module, nom):
+                    fonctionnels.append((noeud.lineno, f"`@{nom.split('.')[-1]}` {noeud.name}"))
+        elif isinstance(noeud, ast.Call):
+            nom = texte(noeud.func)
+            if nom.split(".")[-1] == "add_node":
+                # Un agent préfabriqué posé comme nœud d'un StateGraph est déjà lu comme sous-graphe.
+                dans_add_node.update(id(a) for a in [*noeud.args, *(kw.value for kw in noeud.keywords)])
+    for noeud in ast.walk(module.arbre):
+        if not isinstance(noeud, ast.Call) or id(noeud) in dans_add_node:
+            continue
+        nom = texte(noeud.func)
+        if nom.split(".")[-1] in AGENTS_PREFABRIQUES and _importe_de_agents(module, nom):
+            projet.non_modelises.append(
+                (
+                    Endroit(module.chemin, noeud.lineno),
+                    f"`{nom.split('.')[-1]}(...)` construit un agent préfabriqué : ses outils, ses "
+                    "interruptions et son checkpointer ne sont pas lus.",
+                )
+            )
+    if fonctionnels:
+        fonctionnels.sort()
+        projet.non_modelises.append(
+            (
+                Endroit(module.chemin, fonctionnels[0][0]),
+                f"API fonctionnelle de LangGraph ({', '.join(nom for _, nom in fonctionnels)}) : les effets "
+                "de bord, les interruptions et le checkpointer de ces fonctions ne sont pas lus.",
+            )
+        )
+
+
+def _signaux_code(module, projet: Projet, config: Configuration) -> None:
+    importes_langchain = {
+        alias for alias, (source, _) in module.imports.items() if FOURNISSEURS.match(source)
+    }
+    sources = [source for source, _ in module.imports.values()] + list(module.modules_importes.values())
+    if any(PAQUETS_AGENTS.match(source) for source in sources):
+        projet.imports_agents.append(module.chemin)
+        _non_modelises(module, projet)
+    contrat = config.contrat
+    cles_declarees = contrat.donnees.cles_personnelles if contrat else None
+    for noeud in ast.walk(module.arbre):
+        if not isinstance(noeud, ast.Call):
+            continue
+        t = texte(noeud.func)
+        if contrat:
+            declare = contrat.effet(t)
+            if declare:
+                projet.appels_declares.add(declare.appel)
+        court = t.split(".")[-1]
+        racine = t.split(".")[0]
+        if re.fullmatch(r"(Azure)?Chat[A-Z]\w+", court) and (
+            court in importes_langchain or FOURNISSEURS.match(module.modules_importes.get(racine, ""))
+        ):
+            projet.modeles_en_dur.append((Endroit(module.chemin, noeud.lineno), court))
+        elif court == "init_chat_model":
+            projet.modeles_configures.append(Endroit(module.chemin, noeud.lineno))
+        if h.est_appel_journal(t):
+            brut = _argument_brut(noeud, cles_declarees)
+            if brut:
+                projet.journaux_bruts.append(Endroit(module.chemin, noeud.lineno, cle=brut))
+
+
+def _argument_brut(appel: ast.Call, cles_declarees: list[str] | None = None) -> str | None:
+    """Nom d'un résultat brut passé à un journal, s'il n'est pas enveloppé dans une empreinte.
+
+    Sans contrat, un résultat brut se reconnaît à son nom (`rows`, `resultats`…). Quand le contrat
+    déclare les clés personnelles, ce sont elles, et elles seules, qui comptent.
+    """
+
+    def brut(nom: str) -> bool:
+        if cles_declarees is not None:
+            return nom in cles_declarees
+        return bool(set(h.mots(nom)) & h.RESULTATS_BRUTS)
+
+    pile: list[ast.AST] = [*appel.args, *(kw.value for kw in appel.keywords)]
+    while pile:
+        n = pile.pop()
+        if isinstance(n, ast.Call):
+            nom = texte(n.func).split(".")[-1]
+            if set(h.mots(nom)) & h.ENVELOPPES_SURES:
+                continue
+            if (
+                nom == "get"
+                and n.args
+                and isinstance(n.args[0], ast.Constant)
+                and isinstance(n.args[0].value, str)
+                and brut(n.args[0].value)
+            ):
+                return n.args[0].value
+            if cles_declarees is None and set(h.mots(nom)) & {
+                "fetchall",
+                "fetchmany",
+                "to_dict",
+                "to_json",
+                "to_csv",
+            }:
+                return nom
+        elif isinstance(n, ast.Name) and brut(n.id):
+            return n.id
+        elif isinstance(n, ast.Attribute) and brut(n.attr):
+            return n.attr
+        elif (
+            isinstance(n, ast.Subscript)
+            and isinstance(n.slice, ast.Constant)
+            and isinstance(n.slice.value, str)
+            and brut(n.slice.value)
+        ):
+            return n.slice.value
+        if isinstance(n, ast.Dict):
+            pile.extend(v for v in n.values if v is not None)
+            continue
+        if isinstance(n, ast.Lambda):
+            continue
+        pile.extend(ast.iter_child_nodes(n))
+    return None

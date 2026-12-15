@@ -2,7 +2,7 @@
 
 from conftest import codes
 
-from lgaudit.config import Configuration
+from lgpact.config import Configuration
 
 
 def agent(cles: str, checkpointer: str) -> str:

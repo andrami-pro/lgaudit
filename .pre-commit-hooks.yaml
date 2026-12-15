@@ -1,7 +1,7 @@
-- id: lgaudit
-  name: lgaudit
+- id: lgpact
+  name: lgpact
   description: Audit LangGraph graphs (rules LGA2xx-LGA6xx; no network for the dependency rule).
-  entry: lgaudit check --sans-reseau
+  entry: lgpact check --sans-reseau
   language: python
   pass_filenames: false
   types: [python]

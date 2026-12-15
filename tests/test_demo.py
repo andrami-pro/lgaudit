@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from lgaudit.cli import main
+from lgpact.cli import main
 
 GENERATEUR = Path(__file__).parent.parent / "demo" / "scenario_migration" / "generer.sh"
 

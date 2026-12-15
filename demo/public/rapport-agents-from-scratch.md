@@ -1,4 +1,4 @@
-# Rapport lgaudit : agents-from-scratch
+# Rapport lgpact : agents-from-scratch
 
 | | |
 |---|---|
@@ -7,7 +7,7 @@
 | Date | 2026-12-14 23:59 CET |
 | Type | audit |
 | Porte | **fermée** : 7 bloquant(s), 27 avertissement(s), 0 dérogation(s) |
-| Outil | lgaudit 0.1.0, règles déterministes, code lu sans être exécuté |
+| Outil | lgpact 0.1.0, règles déterministes, code lu sans être exécuté |
 
 ## En bref
 

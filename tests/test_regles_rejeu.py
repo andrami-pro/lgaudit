@@ -324,3 +324,47 @@ def preparer(etat):
         }
     )
     assert "LGA201" not in codes(constats)
+
+
+# --------------------------------------------------------------------------- vocabulaire SQL
+
+
+def test_lga201_requete_sql_avant_interrupt(projet):
+    _, constats = projet(
+        {
+            "agent.py": graphe(
+                """
+def executer_puis_valider(etat):
+    lignes = db.run(etat["sql"])
+    tableau = pd.read_sql(etat["sql"], moteur)
+    with moteur.connect() as connexion:
+        connexion.execute(etat["sql"])
+    interrupt({"lignes": lignes})
+    return {}
+""",
+                'g.add_node("executer", executer_puis_valider)\ng.add_edge(START, "executer")\n'
+                'g.add_edge("executer", END)',
+            )
+        }
+    )
+    c = next(c for c in constats if c.code == "LGA201")
+    assert c.details["appels"] == ["db.run", "pd.read_sql", "connexion.execute"]
+    assert c.details["categorie"] == "requete" and c.bloque
+    assert "LGA203" not in codes(constats)  # une lecture rejouée coûte mais ne corrompt rien
+
+
+def test_lga201_negatif_requete_sql_apres_interrupt(projet):
+    _, constats = projet(
+        {
+            "agent.py": graphe(
+                """
+def valider_puis_executer(etat):
+    interrupt("exécuter ?")
+    return {"lignes": db.run(etat["sql"])}
+""",
+                'g.add_node("executer", valider_puis_executer)\ng.add_edge(START, "executer")\n'
+                'g.add_edge("executer", END)',
+            )
+        }
+    )
+    assert "LGA201" not in codes(constats)

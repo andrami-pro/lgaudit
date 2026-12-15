@@ -1,5 +1,5 @@
 [project]
-name = "lgaudit"
+name = "lgpact"
 version = "0.1.0"
 description = "Audit and CI gate for existing LangGraph projects: breaking changes for in-flight threads, replayed side effects after interrupt(), personal data in state and traces, graph hygiene."
 readme = "README.md"
@@ -21,10 +21,10 @@ dependencies = ["rich>=13"]
 deps = ["pip-audit>=2.7"]
 
 [project.urls]
-Homepage = "https://github.com/andrami-pro/lgaudit"
+Homepage = "https://github.com/andrami-pro/lgpact"
 
 [project.scripts]
-lgaudit = "lgaudit.cli:main"
+lgpact = "lgpact.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8"]
@@ -46,5 +46,5 @@ ignore = ["RUF001", "RUF002", "RUF003", "E501"]
 testpaths = ["tests"]
 addopts = "-q"
 
-[tool.lgaudit]
+[tool.lgpact]
 exclure = ["tests/fixtures/**", "demo/**"]

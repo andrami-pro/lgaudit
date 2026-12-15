@@ -16,9 +16,9 @@ import tomllib
 import urllib.request
 from pathlib import Path
 
-from lgaudit.catalogue import BLOQUANT
-from lgaudit.modele import Endroit, Projet
-from lgaudit.regles import Constat, constat
+from lgpact.catalogue import BLOQUANT
+from lgpact.modele import Endroit, Projet
+from lgpact.regles import Constat, constat
 
 SURVEILLES = re.compile(r"^(langchain|langgraph)([-_].*)?$", re.IGNORECASE)
 
@@ -158,7 +158,7 @@ def verifier(projet: Projet, sans_reseau: bool = False) -> list[Constat]:
         return [
             constat(
                 "LGA501",
-                "Non vérifié : pip-audit n'est pas installé (`pip install lgaudit[deps]`).",
+                "Non vérifié : pip-audit n'est pas installé (`pip install lgpact[deps]`).",
                 endroit,
                 verifie=False,
             )

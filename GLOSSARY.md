@@ -1,11 +1,11 @@
-# lgaudit
+# lgpact
 
 Outil qui audite un projet LangGraph existant et garde sa maintenance : il lit le code, signale ce qui casse ou expose, et bloque la CI quand un changement met la production en danger.
 
 ## Langage
 
 **Projet audité** :
-Un dépôt de code qui construit au moins un graphe LangGraph et que lgaudit inspecte sans le modifier.
+Un dépôt de code qui construit au moins un graphe LangGraph et que lgpact inspecte sans le modifier.
 _Éviter_ : cible, application
 
 **Audit** :
@@ -43,7 +43,7 @@ _Éviter_ : exception, ignore, suppression
 ## Le graphe vu par l'audit
 
 **Modèle du graphe** :
-Ce que lgaudit sait d'un graphe : ses nœuds, ses arêtes, son état, ses interruptions et sa persistance, extrait du code.
+Ce que lgpact sait d'un graphe : ses nœuds, ses arêtes, son état, ses interruptions et sa persistance, extrait du code.
 _Éviter_ : AST, topologie
 
 **Fil en cours** :

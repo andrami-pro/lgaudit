@@ -15,6 +15,7 @@ FAMILLES = {
     "4": "hygiène du graphe",
     "5": "dépendances",
     "6": "présence",
+    "7": "contrat",
 }
 
 
@@ -27,7 +28,7 @@ class Regle:
     longue: str
     correction: str
     pour_po: str
-    comparaison: bool = False  # ne s'applique que dans `lgaudit diff`
+    comparaison: bool = False  # ne s'applique que dans `lgpact diff`
 
     @property
     def famille(self) -> str:
@@ -42,7 +43,7 @@ REGLES: list[Regle] = [
         BLOQUANT,
         "Une dérogation doit dire pourquoi la règle ne s'applique pas ici.",
         "Une dérogation est une décision d'équipe écrite : elle désactive une règle à un endroit précis. "
-        "Sans justification, personne ne peut relire la décision ni savoir quand la retirer. lgaudit refuse "
+        "Sans justification, personne ne peut relire la décision ni savoir quand la retirer. lgpact refuse "
         "donc une dérogation dont le champ `justification` est vide : elle ferme la porte au lieu de l'ouvrir.",
         'Ajouter `justification = "…"` (et idéalement `auteur` et `date`) à la dérogation, ou la supprimer.',
         "Une exception à une règle de sécurité a été posée sans explication écrite.",
@@ -58,6 +59,28 @@ REGLES: list[Regle] = [
         "Supprimer la dérogation, ou corriger son code de règle ou son endroit.",
         "Une exception devenue inutile traîne dans la configuration.",
     ),
+    Regle(
+        "LGA003",
+        "Partie du projet non auditée",
+        AVERTISSEMENT,
+        "lgpact n'a pas pu lire cette partie de l'agent : l'absence de constat n'y prouve rien.",
+        "lgpact modélise les graphes construits avec `StateGraph`. Il ne lit pas l'API fonctionnelle "
+        "(`@entrypoint`, `@task`), ni l'intérieur des agents préfabriqués (`create_agent`, "
+        "`create_react_agent`, `create_deep_agent`), ni un graphe dont aucun nœud n'a pu être résolu. Un "
+        "checkpointer reçu en paramètre est suivi jusqu'à l'endroit où le projet le construit (appels hors "
+        "tests, valeur rendue par une fonction du projet, annotation du paramètre) ; quand cette piste "
+        "s'arrête, le constat « checkpointer non identifié » dit que LGA301 et LGA302 n'ont pas pu "
+        "s'appliquer au graphe. Quand "
+        "le projet importe langgraph, langchain ou deepagents sans qu'aucun graphe ne soit lu, aucune règle "
+        "de rejeu, de données ou d'hygiène ne s'applique : la porte reste ouverte sans que rien n'ait été "
+        "vérifié. Ce constat le dit, dans tous les formats de rapport. Il passe en bloquant par "
+        '`[gravites] LGA003 = "bloquant"` pour qu\'une CI refuse un audit partiel.',
+        "Vérifier cette partie à la main (effets de bord avant `interrupt()`, checkpointer, rétention), "
+        "ou l'écrire avec `StateGraph` pour que lgpact la lise. Pour un checkpointer non identifié : "
+        "annoter le paramètre avec sa classe (`PostgresSaver`, `InMemorySaver`) ou le construire dans une "
+        "fonction du projet. Une fois vérifiée, poser une dérogation justifiée.",
+        "Une partie de l'agent n'a pas été contrôlée par l'outil : un rapport sans alerte ne la couvre pas.",
+    ),
     # ------------------------------------------------------------------ compatibilité
     Regle(
         "LGA101",
@@ -69,7 +92,8 @@ REGLES: list[Regle] = [
         "ni épinglage de version ni index des fils en cours. Les fils en attente d'un humain sont les premiers "
         "touchés.",
         "Garder l'ancien nœud le temps que les fils en cours se terminent (il peut rediriger vers le nouveau), "
-        "ou migrer les fils avant le déploiement, puis le retirer dans une version ultérieure.",
+        "ou migrer les fils avant le déploiement, puis le retirer dans une version ultérieure. "
+        "`lgpact migrate --base REF` écrit le fragment à ajouter.",
         "Des conversations en cours (par exemple en attente de validation) seront bloquées après la mise en production.",
         comparaison=True,
     ),
@@ -82,7 +106,7 @@ REGLES: list[Regle] = [
         "pire un nœud qui lit la nouvelle clé échoue sur un fil repris. Un renommage est vu comme une suppression "
         "suivie d'un ajout.",
         "Ajouter la nouvelle clé à côté de l'ancienne, lire les deux pendant la transition, puis retirer "
-        "l'ancienne quand plus aucun fil ne l'utilise.",
+        "l'ancienne quand plus aucun fil ne l'utilise. `lgpact migrate --base REF` écrit la clé à redéclarer.",
         "Une information mémorisée par les conversations en cours sera perdue ou provoquera des erreurs.",
         comparaison=True,
     ),
@@ -153,10 +177,17 @@ REGLES: list[Regle] = [
         AVERTISSEMENT,
         "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
         "Un nœud peut s'exécuter plus d'une fois : reprise après une erreur, politique de nouvelle tentative, "
-        "rejeu après interruption. Un effet de bord sans clé d'idempotence visible (identifiant d'opération, "
-        "upsert, contrôle « déjà fait ») peut alors se produire plusieurs fois.",
-        "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service "
-        "appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+        "rejeu après interruption. Un effet de bord sans clé d'idempotence peut alors se produire plusieurs "
+        "fois. La clé ne compte que si elle arrive dans l'appel de l'effet : un argument, positionnel ou "
+        "nommé, dont le nom ou la valeur est une clé (`idempotency_key=`, `job_id=cle_idempotence`, "
+        "`request_id`…), directement ou par une variable qui en dérive. Une clé qui vaut `None` ou une "
+        "chaîne vide, ou une variable `cle_idempotence` calculée mais jamais passée à l'appel, ne protège "
+        "de rien : le constat le dit. En tiennent lieu un upsert, un `ON CONFLICT` ou un `MERGE` écrits "
+        "dans une requête ou un nom d'appel, et un test « déjà fait » dans une condition ; un commentaire "
+        "ou une docstring ne comptent pas. Avec un contrat, `idempotent = false` sur un effet déclaré "
+        "attend cette clé, et `idempotent = true` lève le constat.",
+        "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au "
+        "service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.",
         "En cas d'incident technique, une action réelle peut être répétée.",
     ),
     Regle(
@@ -165,9 +196,13 @@ REGLES: list[Regle] = [
         AVERTISSEMENT,
         "Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.",
         "Pour un agent qui exécute des requêtes, envoie des messages ou écrit des données, une validation humaine "
-        "avant l'action est la barrière la plus simple contre une erreur du modèle. lgaudit cherche un nœud "
-        "contenant `interrupt()` ou un `interrupt_before` sur tous les chemins qui mènent au nœud.",
-        "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible.",
+        "avant l'action est la barrière la plus simple contre une erreur du modèle. lgpact cherche un nœud "
+        "contenant `interrupt()` ou un `interrupt_before` sur tous les chemins qui mènent au nœud. Avec un "
+        "contrat, `approbation = true` sur un effet déclaré exige cette validation : un seul chemin qui "
+        "atteint l'effet sans passer par l'interruption (une arête qui saute le nœud d'approbation) rend le "
+        "constat bloquant, et le message écrit ce chemin. `approbation = false` lève le constat.",
+        "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou "
+        "sensible, et retirer toute arête qui mène à l'action sans passer par lui.",
         "Une action réelle est déclenchée par l'agent sans qu'un humain puisse la valider.",
     ),
     # ------------------------------------------------------------------ données personnelles
@@ -179,7 +214,8 @@ REGLES: list[Regle] = [
         "Chaque point de reprise est une copie complète de l'état. Une clé comme `salaire`, `email` ou "
         "`date_naissance` se retrouve donc stockée à chaque étape de chaque conversation, sans politique de "
         "purge détectée (TTL, suppression des fils, rétention). Le RGPD impose une durée de conservation "
-        "limitée et justifiée.",
+        "limitée et justifiée. Sans contrat, la clé est reconnue à son nom ; quand le contrat déclare "
+        "`donnees.cles_personnelles`, ces clés, et elles seules, sont concernées.",
         "Ne garder dans l'état que des identifiants ou des agrégats, et configurer une purge (TTL du checkpointer, "
         "suppression des fils terminés, `delete_thread`).",
         "Des données personnelles sont conservées dans les sauvegardes de conversation sans durée limite (RGPD).",
@@ -191,7 +227,18 @@ REGLES: list[Regle] = [
         "Les points de reprise sont stockés durablement sans politique de purge détectée.",
         "Un checkpointer Postgres, SQLite fichier, Redis… garde tous les points de reprise de tous les fils, "
         "indéfiniment par défaut. Ils contiennent les questions, les réponses et les résultats. Sans TTL ni "
-        "purge, la base grossit et les données restent au-delà de toute durée de conservation.",
+        "purge, la base grossit et les données restent au-delà de toute durée de conservation. Quand le "
+        "contrat déclare `duree_fil_jours`, la rétention doit aussi être au moins égale à cette durée, là où "
+        "elle se lit sans exécuter le code (`checkpointer.ttl.default_ttl` de langgraph.json, "
+        "`donnees.retention_jours` du contrat) : sinon un fil en pause est purgé avant sa reprise. "
+        "Sans contrat, un indice écrit dans le projet suffit (`ttl`, `purge`, `retention`, "
+        "`delete_thread`…). Quand le contrat déclare `donnees.retention_jours`, la promesse se vérifie : "
+        "seule compte une purge observable, c'est-à-dire le TTL de langgraph.json, un TTL passé au "
+        "checkpointer ou écrit dans un fichier de configuration, ou un appel de purge (`delete_thread`, "
+        "`prune`, `DELETE FROM checkpoints`) placé au niveau d'un module ou dans une fonction que le projet "
+        "appelle ou qu'un fichier de CI, un Makefile ou un script nomme. Une fonction de purge que rien "
+        "n'appelle, une constante `RETENTION_JOURS` ou un commentaire ne comptent pas. Un checkpointer "
+        "reçu en paramètre est suivi jusqu'à sa construction (voir LGA003).",
         "Configurer une rétention : TTL du checkpointer (LangGraph Platform : `checkpointer.ttl` dans "
         "langgraph.json), tâche planifiée qui supprime les fils terminés (`delete_thread`), ou les deux.",
         "Les conversations sont sauvegardées sans date d'effacement prévue (RGPD : durée de conservation).",
@@ -203,9 +250,13 @@ REGLES: list[Regle] = [
         "Les traces envoient le contenu des entrées et sorties sans masquage.",
         "LangSmith, Langfuse ou OpenTelemetry enregistrent par défaut le texte complet des entrées et sorties de "
         "chaque étape : questions, requêtes générées, résultats. Pour des données RH, c'est un transfert de "
-        "données personnelles vers un outil tiers.",
+        "données personnelles vers un outil tiers. Quand le contrat déclare `traces_masquees = true`, ce "
+        "constat est bloquant. lgpact cherche ici qu'un masquage est configuré, pas qu'il couvre tout : "
+        "le champ d'erreur d'une trace échappe au masquage des entrées et des sorties (LGA305).",
         "Activer le masquage (`LANGSMITH_HIDE_INPUTS` / `LANGSMITH_HIDE_OUTPUTS`, anonymiseur, `mask=` de Langfuse) "
-        "ou n'envoyer que des métadonnées.",
+        "ou n'envoyer que des métadonnées. Masquer les entrées et les sorties ne suffit pas : le champ "
+        "d'erreur n'est pas couvert, et c'est là que part la valeur passée à `interrupt()` (LGA305). "
+        "Écrire un test qui intercepte l'envoi réel et y cherche une donnée personnelle connue.",
         "Les outils de suivi reçoivent le contenu des échanges, données personnelles comprises.",
     ),
     Regle(
@@ -215,9 +266,41 @@ REGLES: list[Regle] = [
         "Un journal ou une trace écrit un résultat brut plutôt qu'une empreinte.",
         "Écrire les lignes renvoyées par une requête dans un journal copie les données hors du système qui les "
         "protège (droits d'accès, masquage). Pour la traçabilité, une empreinte (hash) et un nombre de lignes "
-        "suffisent à prouver ce qui a été renvoyé.",
+        "suffisent à prouver ce qui a été renvoyé. Sans contrat, un résultat brut se reconnaît à son nom "
+        "(`rows`, `resultats`…) ; quand le contrat déclare `donnees.cles_personnelles`, ce sont ces clés, "
+        "et elles seules, qui sont cherchées dans les journaux.",
         "Journaliser `hash` et `len` du résultat plutôt que son contenu.",
         "Les journaux techniques contiennent des données qui devraient rester dans la base.",
+    ),
+    Regle(
+        "LGA305",
+        "Donnée personnelle passée à interrupt() avec des traces actives",
+        AVERTISSEMENT,
+        "La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.",
+        "`interrupt(valeur)` met le fil en pause en levant `GraphInterrupt`. Le traceur de LangChain "
+        "enregistre cette exception comme l'erreur du nœud, sous la forme `repr(erreur)` suivie de la pile "
+        "d'appels : le champ `error` de la trace contient donc "
+        "`GraphInterrupt((Interrupt(value={...}),))`, avec la valeur entière. `hide_inputs` et "
+        "`hide_outputs` du client LangSmith, comme `LANGSMITH_HIDE_INPUTS` et `LANGSMITH_HIDE_OUTPUTS`, "
+        "ne s'appliquent qu'aux entrées et aux sorties : le champ d'erreur part tel quel (reproduit en "
+        "interceptant l'envoi, avec langsmith 0.16.12, langchain-core 1.9.5 et langgraph 1.3.3). lgpact "
+        "signale un `interrupt()` dont la valeur cite une clé personnelle (clé d'état lue, clé de "
+        "dictionnaire, attribut, ou l'état entier) quand des traces sont activées. Sans contrat la clé "
+        "est reconnue à son nom ; avec `donnees.cles_personnelles`, ce sont ces clés, et elles seules. "
+        "Quand le contrat déclare `traces_masquees = true`, le constat est bloquant. Il est levé quand le "
+        "projet masque le champ d'erreur : `anonymizer=` du client LangSmith (appliqué aussi à l'erreur), "
+        "ou un traceur qui remplace `_get_stacktrace`. Ce qui passe par une empreinte ou un masque "
+        "(`hash`, `len`, `masquer`…) n'est pas compté. Pour Langfuse et OpenTelemetry le mécanisme n'a pas "
+        "été vérifié : le constat est émis par prudence, le test demandé ci-dessous tranche.",
+        "Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de "
+        "personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : "
+        "`Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type "
+        "de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de "
+        "version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du "
+        "client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle "
+        "connue ne figure dans ce qui part.",
+        "La demande de validation envoyée à l'humain est copiée, en clair, dans l'outil de suivi, même "
+        "quand le masquage est activé.",
     ),
     # ------------------------------------------------------------------ hygiène
     Regle(
@@ -226,7 +309,7 @@ REGLES: list[Regle] = [
         AVERTISSEMENT,
         "Une boucle du graphe ne montre aucun compteur ni condition d'arrêt chiffrée.",
         "Une boucle (autocorrection, agent ↔ outils) qui ne s'arrête que sur la décision du modèle peut tourner "
-        "jusqu'à `recursion_limit` : coût, latence et erreur finale. lgaudit cherche une comparaison numérique "
+        "jusqu'à `recursion_limit` : coût, latence et erreur finale. lgpact cherche une comparaison numérique "
         "dans les fonctions de routage du cycle ou un compteur dans l'état.",
         "Ajouter un compteur dans l'état (`tentatives`) et une comparaison dans la fonction de routage.",
         "Une boucle de l'agent n'a pas de limite claire : risque de coût et de lenteur.",
@@ -278,7 +361,7 @@ REGLES: list[Regle] = [
         "Dépendance LangChain/LangGraph vulnérable",
         AVERTISSEMENT,
         "Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.",
-        "lgaudit lance `pip-audit` sur les versions de `langchain*`/`langgraph*` trouvées dans le lockfile ou "
+        "lgpact lance `pip-audit` sur les versions de `langchain*`/`langgraph*` trouvées dans le lockfile ou "
         "les fichiers de dépendances. Un avis de gravité critique ferme la porte. Si `pip-audit` n'est pas "
         "disponible ou ne peut pas joindre sa base, le constat est « non vérifié » : jamais un faux vert.",
         "Mettre à jour vers une version corrigée (`fix_versions` du constat).",
@@ -291,7 +374,7 @@ REGLES: list[Regle] = [
         AVERTISSEMENT,
         "Aucun jeu d'évaluation n'a été trouvé dans le projet.",
         "Sans jeu d'évaluation (questions de référence et réponses attendues), un changement de prompt, de modèle "
-        "ou de graphe ne peut pas être mesuré avant la mise en production. lgaudit cherche un dossier `evals/`, "
+        "ou de graphe ne peut pas être mesuré avant la mise en production. lgpact cherche un dossier `evals/`, "
         "des fichiers `*eval*` ou l'usage de LangSmith `evaluate`, openevals, agentevals, deepeval, ragas.",
         "Créer un petit jeu d'évaluation (20 à 50 cas) et une commande qui le lance.",
         "La qualité des réponses n'est pas mesurée avant chaque mise en production.",
@@ -301,7 +384,7 @@ REGLES: list[Regle] = [
         "Évaluations absentes de la CI",
         AVERTISSEMENT,
         "Des évaluations existent mais aucune CI ne les lance.",
-        "Des évaluations lancées seulement à la main finissent par ne plus l'être. lgaudit cherche leur mention "
+        "Des évaluations lancées seulement à la main finissent par ne plus l'être. lgpact cherche leur mention "
         "dans les fichiers de CI (GitHub Actions, GitLab CI…) ou dans une cible `make` appelée par la CI.",
         "Lancer les évaluations dans la CI, au moins une version rapide et gratuite (modèle simulé ou cassette).",
         "Les tests de qualité existent mais ne protègent pas automatiquement la mise en production.",
@@ -326,6 +409,49 @@ REGLES: list[Regle] = [
         '`init_chat_model("fournisseur:modele")` lu depuis la configuration, ou un modèle injecté, évite cela.',
         "Utiliser `init_chat_model` avec un nom de modèle venu de la configuration, ou injecter le modèle.",
         "Changer de fournisseur de modèle demande de modifier le code.",
+    ),
+    Regle(
+        "LGA605",
+        "Effet du contrat sans évaluation",
+        AVERTISSEMENT,
+        "Un effet à risque déclaré au contrat n'est couvert par aucune tâche d'évaluation.",
+        "Les évaluations de l'agent sont des tâches Harbor rangées dans `evals/<suite>/tasks/<tâche>/`. "
+        "Le `Task.md` de chaque tâche nomme l'effet qu'elle couvre par une ligne "
+        "`Effet du contrat : <appel>` (plusieurs appels se séparent par des virgules). Pour chaque "
+        "`[[contrat.effets]]` déclaré `approbation = true` ou `idempotent = false`, lgpact cherche au "
+        "moins un `Task.md` qui le nomme, par la fin du nom pointé comme dans le code. Il cherche dans "
+        "`[contrat.evaluation] suite` si elle est déclarée, sinon dans tous les `evals/*/tasks/*/Task.md` "
+        "du projet. La règle vérifie que la tâche existe et dit ce qu'elle couvre ; elle ne la lance pas "
+        "et ne lit pas son vérificateur. Sans contrat, elle ne produit rien.",
+        "Écrire une tâche pour cet effet (au moins « approuvé, exécuté une seule fois » et « rejeté, "
+        "jamais exécuté ») et ajouter à son `Task.md` la ligne `Effet du contrat : <appel>`.",
+        "Une action à risque de l'agent n'est vérifiée par aucun scénario de test de bout en bout.",
+    ),
+    # ------------------------------------------------------------------ contrat
+    Regle(
+        "LGA701",
+        "Effet de bord non déclaré au contrat",
+        AVERTISSEMENT,
+        "Le code fait une action que le contrat de l'agent ne mentionne pas.",
+        "Le contrat (`[contrat]` de lgpact.toml) liste les effets de bord que l'agent a le droit de produire. "
+        "lgpact reconnaît ici, par son nom, un appel qui exécute une requête, envoie, paie ou écrit, et "
+        "aucune entrée `[[contrat.effets]]` ne lui correspond. Soit le contrat est en retard sur le code, soit "
+        "l'agent fait quelque chose que l'équipe n'a pas décidé. Sans contrat, cette règle ne produit rien.",
+        'Ajouter une entrée `[[contrat.effets]]` avec `appel = "…"` (fin du nom pointé) et dire si elle demande '
+        "une approbation et une clé d'idempotence, ou retirer l'appel du code.",
+        "L'agent fait une action réelle qui ne figure pas dans la liste validée par l'équipe.",
+    ),
+    Regle(
+        "LGA702",
+        "Effet déclaré introuvable dans le code",
+        AVERTISSEMENT,
+        "Le contrat déclare un effet de bord qu'aucun appel du code ne produit : il est périmé.",
+        "Un effet déclaré se retrouve dans le code par la fin de son nom pointé (`client.query` correspond à "
+        "`self.client.query`). Si aucun appel ne correspond, l'appel a été renommé ou supprimé, ou le contrat "
+        "contient une faute de frappe. Dans les trois cas, les vérifications attachées à cet effet "
+        "(approbation, idempotence, rejeu) ne s'appliquent plus à rien.",
+        "Corriger `appel` pour qu'il reprenne le nom écrit dans le code, ou retirer l'entrée du contrat.",
+        "La liste des actions autorisées de l'agent ne correspond plus à ce qu'il fait.",
     ),
 ]
 

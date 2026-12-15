@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from lgaudit.config import Configuration, charger
-from lgaudit.projet import lire_projet
-from lgaudit.regles import Constat, auditer, finaliser
+from lgpact.config import Configuration, charger
+from lgpact.projet import lire_projet
+from lgpact.regles import Constat, auditer, finaliser
 
 ENTETE = """\
 import operator

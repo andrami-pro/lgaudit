@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from lgaudit.modele import Arete, Projet
+from lgpact.modele import Arete, Projet
 
 SCRIPT = r"""
 import importlib.util, json, sys
@@ -21,7 +21,7 @@ sys.path[:0] = [racine, racine + "/src"]
 sortie = []
 for fichier, variable in cibles:
     try:
-        spec = importlib.util.spec_from_file_location("_lgaudit_cible", racine + "/" + fichier)
+        spec = importlib.util.spec_from_file_location("_lgpact_cible", racine + "/" + fichier)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         objet = getattr(module, variable)

@@ -2,7 +2,7 @@
 
 import pytest
 
-from lgaudit.heuristiques import classer_appel, est_donnee_personnelle, mots
+from lgpact.heuristiques import classer_appel, est_donnee_personnelle, mots
 
 
 @pytest.mark.parametrize(
@@ -16,6 +16,15 @@ from lgaudit.heuristiques import classer_appel, est_donnee_personnelle, mots
         ("stripe.Charge.create", "paiement"),
         ("client.query", "requete"),
         ("cursor.execute", "requete"),
+        ("conn.execute", "requete"),
+        ("engine.connect().execute", "requete"),
+        ("conn.cursor().execute", "requete"),
+        ("db.run", "requete"),
+        ("self.db.run", "requete"),
+        ("db.run_no_throw", "requete"),
+        ("pd.read_sql", "requete"),
+        ("pd.read_sql_query", "requete"),
+        ("bigquery_client.query", "requete"),
         ("moteur.executer", "requete"),
         ("tool.invoke", "outil"),
         ("tools_by_name[nom].invoke", "outil"),
@@ -34,6 +43,11 @@ from lgaudit.heuristiques import classer_appel, est_donnee_personnelle, mots
         ("charger_utilisateur", None),
         ("arbre.sql", None),
         ("items.remove", None),
+        ("agent.run", None),
+        ("chain.run", None),
+        ("asyncio.run", None),
+        ("app.run", None),
+        ("service.spreadsheets().values().get(spreadsheetId=i).execute", None),
     ],
 )
 def test_classer_appel(appel, attendu):

@@ -1,4 +1,4 @@
-# Rapport de la session de construction de lgaudit v0.1
+# Rapport de la session de construction de lgpact v0.1
 
 Session du 2026-12-14 au 2026-12-15. Ce document dit ce qui est vert, ce qui ne l'est pas, ce qui a changé par rapport à la spécification, et comment lancer la démo.
 
@@ -6,14 +6,14 @@ Session du 2026-12-14 au 2026-12-15. Ce document dit ce qui est vert, ce qui ne 
 
 | Attendu | État | Preuve |
 |---|---|---|
-| `lgaudit check` sur un projet privé et sur un dépôt public, rapport Markdown FR avec partie PO/DPO et diagramme Mermaid | Fait | `demo/public/rapport-agents-from-scratch.md` ; rapport du projet privé dans `demo/prive/` (non publié, ignoré par git) |
-| `lgaudit diff` sur `demo/scenario_migration/` : porte fermée en version cassante, ouverte en version additive | Fait | `make demo`, `tests/test_demo.py`, job `action` de la CI |
+| `lgpact check` sur un projet privé et sur un dépôt public, rapport Markdown FR avec partie PO/DPO et diagramme Mermaid | Fait | `demo/public/rapport-agents-from-scratch.md` ; rapport du projet privé dans `demo/prive/` (non publié, ignoré par git) |
+| `lgpact diff` sur `demo/scenario_migration/` : porte fermée en version cassante, ouverte en version additive | Fait | `make demo`, `tests/test_demo.py`, job `action` de la CI |
 | Les 23 règles de la spécification, test positif et négatif pour chacune ; pytest et ruff verts | Fait (+ LGA001 et LGA002 pour les dérogations) | 131 tests, ruff propre, CI verte sur Python 3.11, 3.12, 3.13 |
-| Skills `lgaudit-expliquer` et `lgaudit-auditer` installées pour Claude Code et Pi ; `lgaudit-expliquer` lancée dans Pi avec Mistral | Fait, avec un écart (voir plus bas) | `demo/pi-mistral/` |
-| Dépôt public MIT, README EN, README.fr.md, docs/regles.md, docs/demo.md, action.yml, CI verte, tag v0.1.0 | Fait | https://github.com/andrami-pro/lgaudit |
+| Skills `lgpact-explain` et `lgpact-audit` installées pour Claude Code et Pi ; `lgpact-explain` lancée dans Pi avec Mistral | Fait, avec un écart (voir plus bas) | `demo/pi-mistral/` |
+| Dépôt public MIT, README EN, README.fr.md, docs/regles.md, docs/demo.md, action.yml, CI verte, tag v0.1.0 | Fait | https://github.com/andrami-pro/lgpact |
 | Ce rapport | Fait | |
 
-Rien n'a été coupé : LGA501 (dépendances), la famille présence et la skill `lgaudit-auditer` sont livrées.
+Rien n'a été coupé : LGA501 (dépendances), la famille présence et la skill `lgpact-audit` sont livrées.
 
 ## Résultats, tels que sortis des commandes
 
@@ -29,24 +29,24 @@ demo : porte attendue sur chaque exemple
 Scénario de migration :
 
 ```
-$ lgaudit diff --base main --head cassante demo/scenario_migration/depot --sans-reseau     # code 1
+$ lgpact diff --base main --head cassante demo/scenario_migration/depot --sans-reseau     # code 1
 BLOQUANT LGA101 Nœud supprimé ou renommé
   Le nœud « valider » a été supprimé ou renommé (renommé en « approuver » ?). Des fils peuvent être en pause sur ce nœud (interruption).
 BLOQUANT LGA102 Clé d'état supprimée ou renommée
   La clé d'état « commentaire » (EtatDemande) a été supprimée ou renommée.
 Porte fermée : 2 constat(s) bloquant(s), 0 avertissement(s), 0 dérogation(s).
 
-$ lgaudit diff --base main --head additive demo/scenario_migration/depot --sans-reseau     # code 0
+$ lgpact diff --base main --head additive demo/scenario_migration/depot --sans-reseau     # code 0
 Porte ouverte : 0 constat bloquant, 1 avertissement(s), 1 dérogation(s).
 
-$ lgaudit check demo/scenario_migration/depot --sans-reseau                                  # code 0
+$ lgpact check demo/scenario_migration/depot --sans-reseau                                  # code 0
 Porte ouverte : 0 constat bloquant, 0 avertissement(s), 0 dérogation(s).
 ```
 
 Dépôt public `langchain-ai/agents-from-scratch` (MIT, révision `603fc7a`), choisi parce qu'il est officiel (cours LangChain), sous licence ouverte, et qu'il utilise `interrupt()` pour la validation humaine avec un checkpointer fourni par LangGraph Platform :
 
 ```
-$ lgaudit check demo/public/agents-from-scratch                                              # code 1
+$ lgpact check demo/public/agents-from-scratch                                              # code 1
 Porte fermée : 7 constat(s) bloquant(s), 27 avertissement(s), 0 dérogation(s).
 ```
 
@@ -67,7 +67,7 @@ Les deux avertissements sont réels : traces LangSmith prévues sans masquage (L
 - **Faux négatif corrigé** : un effet de bord placé dans la même boucle qu'`interrupt()` (rejoué au tour suivant) n'était pas vu ; il l'est maintenant (`precede` gère les boucles et `continue`).
 - **TTL de LangGraph Platform** : seule `checkpointer.ttl` compte comme purge (`store.ttl` ne purge pas les points de reprise), d'après la documentation actuelle.
 - **Historique git** : avant la première publication, les commits ont été réécrits avec l'adresse noreply de GitHub du compte, et la spécification ne cite plus de chemins locaux privés.
-- **Pas de publication PyPI**, comme décidé. Installation : `pip install "lgaudit[deps] @ git+https://github.com/andrami-pro/lgaudit"`.
+- **Pas de publication PyPI**, comme décidé. Installation : `pip install "lgpact[deps] @ git+https://github.com/andrami-pro/lgpact"`.
 
 ## Limites connues
 
@@ -84,9 +84,9 @@ Script minuté : [docs/demo.md](docs/demo.md). Préparation :
 uv sync --all-extras
 demo/scenario_migration/generer.sh
 demo/public/cloner.sh
-uv run lgaudit check demo/public/agents-from-scratch --sans-reseau
-uv run lgaudit diff --base main --head cassante demo/scenario_migration/depot --sans-reseau
-uv run lgaudit diff --base main --head additive demo/scenario_migration/depot --sans-reseau
+uv run lgpact check demo/public/agents-from-scratch --sans-reseau
+uv run lgpact diff --base main --head cassante demo/scenario_migration/depot --sans-reseau
+uv run lgpact diff --base main --head additive demo/scenario_migration/depot --sans-reseau
 ```
 
 ## Suites possibles

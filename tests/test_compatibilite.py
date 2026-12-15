@@ -5,10 +5,10 @@ import textwrap
 
 from conftest import codes, ecrire
 
-from lgaudit.cli import main
-from lgaudit.comparaison import comparer, membres, retrecit
-from lgaudit.config import Configuration
-from lgaudit.projet import lire_projet
+from lgpact.cli import main
+from lgpact.comparaison import comparer, membres, retrecit
+from lgpact.config import Configuration
+from lgpact.projet import lire_projet
 
 V1 = """
 class Etat(TypedDict, total=False):

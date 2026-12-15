@@ -1,0 +1,108 @@
+# Le contrat d'un agent
+
+Le contrat dit ce que l'agent a le droit de faire et ce qu'il transporte. Il est écrit par l'équipe (la skill `lgpact-create` le remplit par un interrogatoire, `lgpact contract` en propose un brouillon d'après le code) et il vit dans `lgpact.toml`, table `[contrat]` (ou `[tool.lgpact.contrat]` dans `pyproject.toml`). Sans contrat, lgpact reconnaît les effets de bord et les données personnelles par leur nom ; avec un contrat, il compare le code à ce qui est déclaré.
+
+```toml
+[contrat]
+agent = "sql-rh"
+objectif = "Répondre aux questions des gestionnaires RH par une requête SQL approuvée."
+duree_fil_jours = 30                 # durée maximale d'un fil en pause
+
+[[contrat.effets]]
+appel = "client.query"               # l'appel tel qu'il est écrit dans le code (fin du nom pointé)
+description = "Exécute la requête sur l'entrepôt, facturée au volume lu"
+approbation = true                   # true : une interruption doit précéder, dans un nœud en amont
+idempotent = false                   # false : une clé d'idempotence est attendue
+sensible = true                      # lu, vérifié par aucune règle
+
+[contrat.donnees]
+cles_personnelles = ["question", "lignes"]   # clés d'état qui portent des données de personnes
+retention_jours = 30
+traces_masquees = true
+
+[contrat.evaluation]
+jeu = "evals/cas.jsonl"
+en_ci = true
+suite = "evals/contrat"              # tâches d'évaluation : evals/contrat/tasks/<tâche>/Task.md
+
+[contrat.versions]
+langgraph = "1.3"
+```
+
+## Ce que lgpact en fait
+
+| Déclaration | Vérification |
+|---|---|
+| `effets[].appel` | L'appel est un effet de bord, quel que soit son nom : LGA201 (avant `interrupt()` dans le même nœud), et LGA203 et LGA204 selon `idempotent` et `approbation`. |
+| `effets[].approbation` | `true` : LGA204 exige une interruption en amont et devient bloquante : un seul chemin qui atteint l'effet sans passer par l'interruption ferme la porte. `false` : l'appel en est dispensé. Omis : l'heuristique par nom décide, en avertissement. |
+| `effets[].idempotent` | `false` : LGA203 exige une clé d'idempotence passée à l'appel. `true` : l'appel en est dispensé. Omis : l'heuristique par nom décide. |
+| `donnees.cles_personnelles` | Ces clés, et elles seules, sont des données personnelles pour LGA301, LGA304 et LGA305. |
+| `donnees.retention_jours`, `duree_fil_jours` | LGA302 : le checkpointer doit avoir une rétention, au moins égale à la durée d'un fil. Dès que `retention_jours` est déclaré, seule une purge observable compte. |
+| `donnees.traces_masquees` | LGA303 et LGA305 deviennent bloquantes. |
+| `evaluation.jeu`, `evaluation.en_ci` | LGA601 et LGA602 vérifient ce fichier et ce passage en CI. |
+| `evaluation.suite` | LGA605 cherche dans ce dossier les tâches qui couvrent les effets déclarés `approbation = true` ou `idempotent = false`. |
+| Effet présent dans le code mais absent du contrat | LGA701, effet non déclaré. |
+| Effet déclaré mais introuvable dans le code | LGA702, contrat périmé. |
+
+## Ce qu'il faut savoir avant de l'écrire
+
+- **`approbation` et `idempotent` ont trois états.** `true`, `false`, ou omis. Omis, le contrat ne se prononce pas et la règle se comporte comme sans contrat : LGA204 vise tout effet reconnu à son nom, LGA203 tout effet reconnu sauf les requêtes en lecture. Écrire `approbation = false` ou `idempotent = true` dispense donc l'appel de la règle : c'est une décision, pas une valeur par défaut.
+- **L'appel se déclare par la fin de son nom pointé.** `client.query` couvre `self.client.query` et `entrepot.client.query`, pas `autre_client.query`. Quand deux déclarations correspondent, la plus longue l'emporte. Une chaîne d'appels se déclare sans ses arguments : `service.users().messages().send().execute`.
+- **`sensible` et `[contrat.versions]` sont lus, mais aucune règle ne les vérifie.** Ils documentent l'agent. `agent` et `objectif` aussi : `agent` sert de titre dans la sortie de `lgpact contract`.
+- **Une clé inconnue est une erreur de configuration.** Une faute de frappe (`aprobation`), un type inattendu (`duree_fil_jours = "30"`), un effet sans `appel` ou déclaré deux fois : lgpact s'arrête avec le code de sortie 2 et nomme la clé.
+- **`cles_sensibles` est ignorée dès que le contrat déclare `cles_personnelles`.** La liste du contrat remplace l'heuristique par nom et ses compléments ; une liste vide déclare qu'aucune clé n'est personnelle. Avec `cles_personnelles`, LGA304 ne cherche plus les résultats bruts à leur nom (`rows`, `resultats`) : seulement les clés déclarées.
+- **Un jeu d'évaluation déclaré sans `en_ci = true` dispense de LGA602.** Le contrat dit alors que ce jeu ne passe pas en CI.
+- **`traces_masquees` omis vaut `false`** : LGA303 reste un avertissement.
+- **`approbation = true` ferme la porte dès qu'une arête saute l'interruption.** lgpact parcourt les arêtes lues (arêtes simples, `path_map`, annotations `Literal`, `Command(goto=...)`) : si un chemin part de START et atteint le nœud de l'effet sans passer par un nœud qui interrompt, LGA204 est bloquante et le message écrit ce chemin. Une destination qu'il n'a pas pu lire (LGA404) ne compte pas comme un chemin.
+- **La clé d'idempotence doit arriver dans l'appel.** `idempotent = false` attend une clé passée à l'appel déclaré : `client.query(sql, job_id=cle_idempotence)`, `payer(montant, idempotency_key=...)`, un en-tête `Idempotency-Key`, ou une variable qui en dérive. Une variable `cle_idempotence` calculée mais jamais passée, ou une clé qui vaut `None` ou une chaîne vide, laisse LGA203 en place. Un upsert, un `ON CONFLICT` ou un test « déjà fait » dans une condition en tiennent lieu.
+- **`retention_jours` se vérifie.** Sans contrat, LGA302 se tait dès qu'un fichier parle de purge ou de rétention. Avec `retention_jours`, il faut une purge observable : `checkpointer.ttl` dans langgraph.json, un TTL passé au checkpointer ou écrit dans un fichier de configuration, ou un appel de purge (`delete_thread`, `prune`, `DELETE FROM checkpoints`) au niveau d'un module ou dans une fonction que le projet appelle, ou qu'un fichier de CI, un Makefile ou un script nomme. Une fonction de purge que rien n'appelle ne compte pas. Le checkpointer est suivi quand il arrive par un paramètre (`construire(checkpointer)`) : lgpact remonte aux appels hors tests et à la fonction qui le construit ; s'il n'y arrive pas, LGA003 « checkpointer non identifié » le dit.
+- **`traces_masquees` couvre aussi la valeur passée à `interrupt()`.** Elle part dans le champ d'erreur de la trace, que `hide_inputs` et `hide_outputs` ne masquent pas. LGA305 la signale quand elle cite une clé de `cles_personnelles`, sauf si le projet masque ce champ (`anonymizer=` du client LangSmith, traceur qui remplace `_get_stacktrace`). Dans tous les cas, un test qui intercepte l'envoi réel est la seule preuve.
+- **Chaque effet à risque a sa tâche d'évaluation.** Les évaluations de l'agent sont des tâches Harbor dans `evals/<suite>/tasks/<tâche>/`. Le `Task.md` de chaque tâche nomme l'effet couvert par une ligne `Effet du contrat : client.query` (la fin du nom pointé, comme au contrat ; plusieurs appels se séparent par des virgules). Un effet déclaré `approbation = true` ou `idempotent = false` qu'aucun `Task.md` ne nomme produit LGA605, un avertissement. `suite` est facultative : sans elle, lgpact cherche dans tous les `evals/*/tasks/*/Task.md` ; avec elle, dans ce dossier seulement, et une suite introuvable est signalée. lgpact vérifie que la tâche existe et dit ce qu'elle couvre ; il ne la lance pas.
+- **Le contrat n'est pas une preuve.** `retention_jours` ou une dérogation qui parle de purge ne comptent pas comme une purge trouvée dans le projet, et un nom d'appel écrit au contrat ne compte pas comme une trace configurée.
+
+## `lgpact contract` : partir du code existant
+
+```bash
+lgpact contract [CHEMIN]            # écrit le brouillon sur la sortie standard
+lgpact contract [CHEMIN] --write    # l'ajoute au fichier de configuration
+```
+
+Sur un projet sans contrat, la commande lit le code comme `check` (sans rien exécuter) et écrit une table `[contrat]` valide. Chaque ligne porte un commentaire qui dit d'où elle vient :
+
+- « observé dans le code » : l'appel, le nœud et la ligne où il a été vu, l'interruption en amont, la clé d'idempotence, les clés d'état reconnues à leur nom, la rétention de `langgraph.json`, le jeu d'évaluation, la suite de tâches d'évaluation (`suite = "evals/<suite>"`, dès qu'un `Task.md` existe), les versions du fichier de verrouillage ;
+- « à confirmer par l'équipe » : ce que le code ne dit pas (objectif, durée d'un fil, description de chaque effet) et tout ce que l'équipe doit relire.
+
+```toml
+[[contrat.effets]]
+appel = "virement.payer"  # observé dans le code (paiement)
+description = "Vu dans le nœud « rembourser », src/frais/agent.py:55"  # à confirmer par l'équipe : dire ce que fait l'appel
+approbation = true  # observé dans le code : une interruption précède sur tous les chemins ; à confirmer par l'équipe
+idempotent = false  # observé dans le code : clé d'idempotence passée à l'appel, donc attendue ; à confirmer par l'équipe
+# sensible = true  # à confirmer par l'équipe (lu, vérifié par aucune règle)
+```
+
+Une observation qui dispenserait d'une règle reste en commentaire. Si aucune interruption ne précède l'appel, la ligne est `# approbation = false` : la décommenter, c'est décider que cet appel n'a pas besoin de validation humaine. Il en va de même pour `# idempotent = false` quand aucune clé n'est passée à l'appel, pour `# cles_personnelles = []` quand aucune clé d'état n'est reconnue, et pour `jeu` et `en_ci` quand aucune CI ne lance le jeu. `suite` est écrite dès que des tâches existent ; sinon elle reste en commentaire (`# suite = "evals/<suite>"`). Conséquence : `contract --write` suivi de `check` ne produit ni LGA701 ni LGA702 et garde les constats d'avant. Deux exceptions. Dès que `cles_personnelles` est écrite, LGA304 ne signale plus un résultat brut reconnu à son seul nom (`rows`) ; la ligne le rappelle en commentaire. Et un effet que le brouillon déclare `approbation = true` ou `idempotent = false` (parce qu'il les a observés) produit LGA605 tant qu'aucune tâche d'évaluation ne le nomme.
+
+L'en-tête du brouillon liste ce que lgpact n'a pas pu lire : parties non auditées (LGA003), nœuds d'outils (`ToolNode`, dont les outils ne sont pas lus), sous-graphes et agents préfabriqués, états lus en partie. Les effets de ces parties sont à déclarer à la main.
+
+`--write` ajoute le brouillon à `lgpact.toml`, qu'il crée au besoin ; si la configuration de lgpact vit dans `pyproject.toml`, il l'écrit là, sous `[tool.lgpact.contrat]`. S'il existe déjà un contrat, rien n'est écrit et la commande sort avec le code 2.
+
+Sur un projet qui a déjà un contrat, `lgpact contract` (sans `--write`) montre les écarts entre ce qui est déclaré et ce qui est observé : effets nouveaux (avec le bloc à coller), effets disparus, clés personnelles reconnues à leur nom mais absentes de `cles_personnelles`, clés déclarées qui ne sont plus dans aucun état, tâches d'évaluation trouvées alors que le contrat ne déclare pas `suite` (avec la ligne à ajouter).
+
+## `lgpact migrate` : écrire la migration additive
+
+```bash
+lgpact migrate --base REF [--head REF] [CHEMIN] [--sortie FICHIER]
+```
+
+`lgpact diff` ferme la porte quand un nœud (LGA101) ou une clé d'état (LGA102) disparaît. `lgpact migrate` écrit le changement qui la rouvre sans rien retirer, en Markdown, sans modifier le projet. Code de sortie : 0, qu'il y ait quelque chose à migrer ou non ; 2 en cas d'erreur d'usage.
+
+- **Nœud renommé (LGA101).** L'ancien nom est gardé comme nœud qui exécute la nouvelle fonction, avec les mêmes arêtes sortantes, recopiées dans la syntaxe du fichier et avec la ligne où les insérer.
+- **Nœud supprimé (LGA101).** Le `add_node`, les arêtes sortantes et, si elle a disparu, la fonction sont repris tels qu'ils étaient dans la révision de référence.
+- **Dérogation.** L'ancien nœud n'a plus d'arête entrante : la dérogation LGA402 est écrite, prête à coller, avec la date de retrait dans la justification.
+- **Clé d'état (LGA102).** La clé est redéclarée avec son type précédent, non requise : telle quelle dans un `TypedDict` déclaré `total=False`, `NotRequired[...]` dans un `TypedDict` total, `... | None = None` dans un modèle Pydantic ou une dataclass. Suit la note de double lecture.
+- **LGA103, LGA104, graphe disparu.** Pas de migration automatique : le document dit pourquoi et quoi faire à la main.
+
+La date de retrait est le jour de la commande plus `contrat.duree_fil_jours` (30 jours sans contrat) : passé ce délai, plus aucun fil commencé avant le déploiement ne peut être en pause.
+
+Le rapport Markdown de `lgpact diff` renvoie à cette commande, dans une section « Migration proposée », dès qu'il contient LGA101 ou LGA102. Les fragments sont déduits du code lu sans l'exécuter : ils se relisent avant d'être fusionnés. `demo/scenario_migration` montre le résultat sur un exemple (`v2_additive` est la même migration, écrite à la main).

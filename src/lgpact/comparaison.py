@@ -15,8 +15,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from lgaudit.modele import END, START, Endroit, Graphe, Projet
-from lgaudit.regles import Constat, constat
+from lgpact.modele import END, START, Endroit, Graphe, Projet
+from lgpact.regles import Constat, constat
 
 
 class ErreurGit(RuntimeError):
@@ -45,7 +45,7 @@ def revision(chemin: Path, ref: str) -> Iterator[Path]:
     )
     if archive.returncode != 0:
         raise ErreurGit(archive.stderr.decode("utf-8", "replace").strip())
-    with tempfile.TemporaryDirectory(prefix="lgaudit-") as dossier:
+    with tempfile.TemporaryDirectory(prefix="lgpact-") as dossier:
         with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
             tar.extractall(dossier, filter="data")
         yield Path(dossier) / prefixe if prefixe else Path(dossier)
@@ -206,6 +206,7 @@ def comparer_etats(ancien: Graphe, nouveau: Graphe) -> list[Constat]:
                 f"La clé d'état « {nom} » ({a.nom}) a été supprimée ou renommée{suite}.",
                 Endroit(b.fichier, b.ligne, cle=nom, graphe=nouveau.nom),
                 ancien_endroit=f"{a.fichier}:{cle.ligne}",
+                renommee_en=semblables[0] if len(semblables) == 1 else "",
             )
         )
     for nom in sorted(set(a.cles) & set(b.cles)):

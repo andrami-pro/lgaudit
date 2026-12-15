@@ -1,6 +1,6 @@
-# Démo de lgaudit en 5 minutes
+# Démo de lgpact en 5 minutes
 
-Script de démonstration, minuté. Tout se lance depuis la racine du dépôt lgaudit.
+Script de démonstration, minuté. Tout se lance depuis la racine du dépôt lgpact.
 
 ## Avant la démo (une fois)
 
@@ -8,19 +8,19 @@ Script de démonstration, minuté. Tout se lance depuis la racine du dépôt lga
 uv sync --all-extras
 demo/scenario_migration/generer.sh     # dépôt git du scénario de migration (branches main, cassante, additive)
 demo/public/cloner.sh                  # langchain-ai/agents-from-scratch à la révision 603fc7a
-alias lgaudit="uv run lgaudit"
+alias lgpact="uv run lgpact"
 ```
 
 Ouvrir dans un onglet [demo/public/rapport-agents-from-scratch.md](../demo/public/rapport-agents-from-scratch.md) (rendu GitHub, avec les diagrammes) et préparer un terminal large.
 
 ## 0:00, le problème (30 s)
 
-« Pour créer un agent LangGraph, il y a les skills officielles. Pour l'observer, LangSmith ou Langfuse. Entre les deux, au moment de fusionner un changement, rien ne dit : ce renommage va casser les conversations en pause, cet envoi d'e-mail va partir deux fois après validation humaine, ces données personnelles restent dans les points de reprise pour toujours. lgaudit est cette porte : des règles déterministes, sans modèle, qui lisent le code sans l'exécuter. »
+« Pour créer un agent LangGraph, il y a les skills officielles. Pour l'observer, LangSmith ou Langfuse. Entre les deux, au moment de fusionner un changement, rien ne dit : ce renommage va casser les conversations en pause, cet envoi d'e-mail va partir deux fois après validation humaine, ces données personnelles restent dans les points de reprise pour toujours. lgpact est cette porte : des règles déterministes, sans modèle, qui lisent le code sans l'exécuter. »
 
 ## 0:30, un audit sur un vrai projet public (1 min 30)
 
 ```bash
-lgaudit check demo/public/agents-from-scratch --sans-reseau
+lgpact check demo/public/agents-from-scratch --sans-reseau
 ```
 
 Le projet : le cours officiel `agents-from-scratch` de LangChain, un assistant e-mail avec validation humaine par `interrupt()`.
@@ -39,13 +39,13 @@ Phrase clé : « Chaque constat a un code stable, un endroit précis, une correc
 Le scénario : un agent de remboursement de frais en production, avec des demandes en pause sur le nœud `valider`.
 
 ```bash
-lgaudit diff --base main --head cassante demo/scenario_migration/depot --sans-reseau
+lgpact diff --base main --head cassante demo/scenario_migration/depot --sans-reseau
 ```
 
-« Quelqu'un renomme `valider` en `approuver` et supprime la clé `commentaire`. lgaudit compare les deux révisions, sans toucher à l'arbre de travail : **LGA101** (il a même reconnu le renommage) et **LGA102**, porte fermée. Les demandes en attente de validation ne pourraient plus reprendre. »
+« Quelqu'un renomme `valider` en `approuver` et supprime la clé `commentaire`. lgpact compare les deux révisions, sans toucher à l'arbre de travail : **LGA101** (il a même reconnu le renommage) et **LGA102**, porte fermée. Les demandes en attente de validation ne pourraient plus reprendre. »
 
 ```bash
-lgaudit diff --base main --head additive demo/scenario_migration/depot --sans-reseau
+lgpact diff --base main --head additive demo/scenario_migration/depot --sans-reseau
 ```
 
 « La même évolution, faite de façon additive : le nouveau nœud est ajouté, l'ancien reste le temps que les fils se terminent. Porte ouverte. L'ancien nœud est inaccessible, c'est voulu : l'équipe l'a écrit dans une **dérogation**, avec sa justification et sa date de retrait, et le rapport l'affiche. »
@@ -56,7 +56,7 @@ Montrer `action.yml` et l'exemple du README :
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: andrami-pro/lgaudit@v0
+- uses: andrami-pro/lgpact@v0
 ```
 
 « Sur chaque pull request : comparaison avec la branche cible, rapport dans le résumé du job, SARIF dans l'onglet sécurité. GitLab CI et pre-commit sont documentés. »
@@ -73,7 +73,7 @@ Montrer [demo/pi-mistral/sortie-expliquer.md](../demo/pi-mistral/sortie-explique
 
 ## En cas de question
 
-- « Et sur notre code ? » : `lgaudit check chemin/du/projet --format markdown --sortie rapport.md`, quelques secondes, sans installer les dépendances du projet.
+- « Et sur notre code ? » : `lgpact check chemin/du/projet --format markdown --sortie rapport.md`, quelques secondes, sans installer les dépendances du projet.
 - « Ça ne remplace pas une AIPD ? » : non, le rapport le dit lui-même ; il signale des risques dans le code, il ne fait pas l'analyse d'impact.
 - « Pourquoi pas un audit par LLM ? » : ADR 0001, une porte de CI doit donner la même réponse à chaque fois, sans envoyer le code à un tiers.
 - « Pas de réseau en CI ? » : `--sans-reseau`, LGA501 devient « non vérifié », jamais un faux vert.

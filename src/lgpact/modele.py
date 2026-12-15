@@ -1,4 +1,4 @@
-"""Le modèle du graphe : ce que lgaudit sait d'un projet audité, extrait du code sans l'exécuter.
+"""Le modèle du graphe : ce que lgpact sait d'un projet audité, extrait du code sans l'exécuter.
 
 Tout ce qui ne peut pas être résolu statiquement vaut `INCONNU` ; une règle ne produit jamais
 de constat bloquant à partir d'une valeur inconnue.
@@ -38,21 +38,38 @@ class Endroit:
 class EffetDeBord:
     """Un appel qui laisse une trace hors de l'état."""
 
-    categorie: str  # requete | envoi | paiement | ecriture | outil | journal
+    categorie: str  # requete | envoi | paiement | ecriture | outil | journal | contrat
     appel: str  # texte de l'appel, ex. « client.query »
     ligne: int
     colonne: int
     fichier: str
     via: str = ""  # fonction intermédiaire si l'appel est dans une fonction appelée par le nœud
+    declare: str = ""  # l'`appel` du contrat auquel il correspond, s'il est déclaré
+    cle: str = ""  # clé d'idempotence passée à l'appel : « passee », « nulle » (None ou vide) ou ""
+    cle_texte: str = ""  # comment la clé est écrite dans l'appel
+
+    @property
+    def reconnu(self) -> bool:
+        """L'heuristique de nommage y voit un effet sensible."""
+        return self.categorie in {"requete", "envoi", "paiement", "ecriture", "outil"}
 
     @property
     def sensible(self) -> bool:
-        return self.categorie in {"requete", "envoi", "paiement", "ecriture", "outil"}
+        return self.reconnu or bool(self.declare)
+
+
+@dataclass
+class ChargeInterruption:
+    """La valeur passée à un `interrupt()` : ce qu'elle cite de l'état."""
+
+    ligne: int
+    noms: list[str] = field(default_factory=list)  # clés et noms cités dans la valeur
+    etat_entier: bool = False  # l'état complet est passé tel quel
 
 
 @dataclass
 class Fonction:
-    """Ce que lgaudit a lu dans la fonction d'un nœud."""
+    """Ce que lgpact a lu dans la fonction d'un nœud."""
 
     nom: str
     fichier: str
@@ -62,7 +79,8 @@ class Fonction:
     effets_tous: list[EffetDeBord] = field(default_factory=list)
     destinations_command: list[str] = field(default_factory=list)  # Command(goto=...) résolus
     command_inconnu: bool = False  # Command(goto=...) non résolu
-    idempotence: bool = False  # une clé ou un contrôle d'idempotence est visible
+    idempotence: bool = False  # un contrôle d'idempotence est visible (upsert, test « déjà fait »)
+    charges: list[ChargeInterruption] = field(default_factory=list)  # valeurs passées à interrupt()
     empreinte: str = ""  # empreinte du corps, pour reconnaître un nœud renommé
 
 
@@ -187,14 +205,24 @@ class Projet:
     # Signaux transverses
     recursion_limit: bool = False
     purge: list[str] = field(default_factory=list)  # indices d'une politique de purge ou de rétention
+    purges_observees: list[str] = field(default_factory=list)  # TTL configuré, purge appelée ou planifiée
+    purges_non_appelees: list[str] = field(default_factory=list)  # fonctions de purge que rien n'appelle
     traces: list[str] = field(default_factory=list)  # où des traces sont activées ou prévues
     masquage: list[str] = field(default_factory=list)  # où un masquage des traces est configuré
+    masquage_erreurs: list[str] = field(default_factory=list)  # où le champ d'erreur des traces est masqué
     journaux_bruts: list[Endroit] = field(default_factory=list)
     modeles_en_dur: list[tuple[Endroit, str]] = field(default_factory=list)
     modeles_configures: list[Endroit] = field(default_factory=list)
     evals: list[str] = field(default_factory=list)
     evals_en_ci: list[str] = field(default_factory=list)
+    taches: dict[str, list[str]] = field(default_factory=dict)  # Task.md -> effets du contrat qu'il nomme
     fichiers_ci: list[str] = field(default_factory=list)
     fichiers_dependances: list[str] = field(default_factory=list)
     plateforme: bool = False  # langgraph.json : le checkpointer est fourni par LangGraph Platform
     plateforme_ttl: bool = False
+    retention_jours: float | None = None  # rétention lue dans le projet, quand elle est écrite en clair
+    retention_source: str = ""
+    # Ce que lgpact n'a pas su modéliser (LGA003)
+    imports_agents: list[str] = field(default_factory=list)  # fichiers qui importent langgraph, langchain…
+    non_modelises: list[tuple[Endroit, str]] = field(default_factory=list)
+    appels_declares: set[str] = field(default_factory=set)  # effets du contrat vus dans le code

@@ -2,9 +2,9 @@
 
 import sys
 
-from lgaudit.config import Configuration
-from lgaudit.importation import completer
-from lgaudit.projet import lire_projet
+from lgpact.config import Configuration
+from lgpact.importation import completer
+from lgpact.projet import lire_projet
 
 # Un faux StateGraph suffit : il expose get_graph() comme le vrai, sans dépendre de langgraph.
 AGENT = """

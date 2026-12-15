@@ -3,10 +3,10 @@
 import json
 import sys
 
-from lgaudit import dependances
-from lgaudit.catalogue import AVERTISSEMENT, BLOQUANT
-from lgaudit.config import Configuration
-from lgaudit.projet import lire_projet
+from lgpact import dependances
+from lgpact.catalogue import AVERTISSEMENT, BLOQUANT
+from lgpact.config import Configuration
+from lgpact.projet import lire_projet
 
 LOCK = """
 version = 1

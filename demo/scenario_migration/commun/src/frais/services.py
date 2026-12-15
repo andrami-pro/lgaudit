@@ -13,3 +13,8 @@ class Messagerie:
 
 virement = Virement()
 messagerie = Messagerie()
+
+
+def fils_termines_depuis(duree) -> list[str]:
+    """Identifiants des fils terminés depuis plus de `duree` (simulé : aucun)."""
+    return []

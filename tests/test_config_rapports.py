@@ -4,8 +4,8 @@ import json
 
 from conftest import codes, ecrire
 
-from lgaudit.catalogue import REGLES
-from lgaudit.cli import main
+from lgpact.catalogue import REGLES
+from lgpact.cli import main
 
 AGENT = """
 class Etat(TypedDict):
@@ -42,6 +42,7 @@ def test_catalogue_complet():
             302,
             303,
             304,
+            305,
             401,
             402,
             403,
@@ -52,9 +53,13 @@ def test_catalogue_complet():
             602,
             603,
             604,
+            605,
+            701,
+            702,
         )
     ]
-    assert all(c in codes_ for c in attendus) and len(attendus) == 23
+    attendus += ["LGA001", "LGA002", "LGA003"]
+    assert all(c in codes_ for c in attendus) and len(attendus) == 30 == len(codes_)
     assert len(set(codes_)) == len(codes_)
     for r in REGLES:
         assert r.titre and r.courte and r.longue and r.correction and r.pour_po
@@ -65,7 +70,7 @@ def test_derogation_justifiee_ouvre_la_porte(tmp_path):
         tmp_path,
         {
             "agent.py": AGENT,
-            "lgaudit.toml": """
+            "lgpact.toml": """
 [[derogations]]
 regle = "LGA201"
 endroit = "payer"
@@ -98,7 +103,7 @@ date = "2026-12-14"
 def test_lga001_derogation_sans_justification(tmp_path, projet):
     ecrire(
         tmp_path,
-        {"pyproject.toml": '[tool.lgaudit]\nderogations = [{regle = "LGA201", endroit = "payer"}]\n'},
+        {"pyproject.toml": '[tool.lgpact]\nderogations = [{regle = "LGA201", endroit = "payer"}]\n'},
     )
     _, constats = projet({"agent.py": AGENT})
     assert "LGA001" in codes(constats)
@@ -108,21 +113,21 @@ def test_lga001_derogation_sans_justification(tmp_path, projet):
 def test_lga002_derogation_inutile(tmp_path, projet):
     ecrire(
         tmp_path,
-        {"lgaudit.toml": '[[derogations]]\nregle = "LGA402"\nendroit = "nulle_part"\njustification = "x"\n'},
+        {"lgpact.toml": '[[derogations]]\nregle = "LGA402"\nendroit = "nulle_part"\njustification = "x"\n'},
     )
     _, constats = projet({"agent.py": AGENT})
     assert "LGA002" in codes(constats)
 
 
 def test_gravite_surchargee_et_desactivee(tmp_path, projet):
-    ecrire(tmp_path, {"lgaudit.toml": '[gravites]\nLGA201 = "avertissement"\nLGA603 = "desactivee"\n'})
+    ecrire(tmp_path, {"lgpact.toml": '[gravites]\nLGA201 = "avertissement"\nLGA603 = "desactivee"\n'})
     _, constats = projet({"agent.py": AGENT})
     assert "LGA603" not in codes(constats)
     assert not any(c.bloque for c in constats if c.code == "LGA201")
 
 
 def test_gravite_inconnue_erreur_usage(tmp_path, capsys):
-    ecrire(tmp_path, {"agent.py": AGENT, "lgaudit.toml": '[gravites]\nLGA201 = "grave"\n'})
+    ecrire(tmp_path, {"agent.py": AGENT, "lgpact.toml": '[gravites]\nLGA201 = "grave"\n'})
     assert main(["check", str(tmp_path)]) == 2
 
 

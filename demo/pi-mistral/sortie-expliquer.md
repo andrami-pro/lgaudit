@@ -1,6 +1,6 @@
 Voici l'explication du constat, d'après la règle et le code réel de `interrupt_handler`.
 
-**Ce que lgaudit a vu** — Dans `src/email_assistant/email_assistant_hitl.py`, le nœud `interrupt_handler` (fonction commençant ligne 179) contient quatre appels `tool.invoke` à l'intérieur de sa boucle `for tool_call in state["messages"][-1].tool_calls` : ligne 199 (outils non-HITL exécutés directement), ligne 255 (branche `accept`), lignes 284 et 294 (branche `edit` pour `write_email` et `schedule_meeting`). Le nœud boucle ensuite vers `llm_call` via `Command(goto=...)`.
+**Ce que lgpact a vu** — Dans `src/email_assistant/email_assistant_hitl.py`, le nœud `interrupt_handler` (fonction commençant ligne 179) contient quatre appels `tool.invoke` à l'intérieur de sa boucle `for tool_call in state["messages"][-1].tool_calls` : ligne 199 (outils non-HITL exécutés directement), ligne 255 (branche `accept`), lignes 284 et 294 (branche `edit` pour `write_email` et `schedule_meeting`). Le nœud boucle ensuite vers `llm_call` via `Command(goto=...)`.
 
 **Ce qui peut arriver** — Quand `interrupt()` est levé, LangGraph reprend le nœud depuis sa première ligne, et les `interrupt()` déjà résolus retournent immédiatement leur réponse sauvegardée. Dans ce code, deux scénarios concrets :
 
@@ -38,7 +38,7 @@ Alternative plus courte mais moins propre : garder les appels en place et les re
 **Si l'équipe assume le risque** — bloc de dérogation à coller dans `pyproject.toml` :
 
 ```toml
-[[tool.lgaudit.derogations]]
+[[tool.lgpact.derogations]]
 regle = "LGA201"
 endroit = "interrupt_handler"
 justification = "À compléter : pourquoi ce n'est pas un risque ici (ex : les outils sont eux-mêmes idempotents)."

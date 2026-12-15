@@ -1,0 +1,27 @@
+# Le contrat de l'agent : ce qu'il a le droit de faire et ce qu'il transporte (docs/contrat.md).
+[contrat]
+agent = "frais"
+objectif = "Rembourser une note de frais, avec validation humaine à partir de 100 €."
+duree_fil_jours = 30
+
+[[contrat.effets]]
+appel = "virement.payer"
+description = "Vire le montant de la note de frais au demandeur"
+approbation = true
+idempotent = false
+sensible = true
+
+[[contrat.effets]]
+appel = "messagerie.envoyer"
+description = "Prévient le demandeur que sa note est remboursée"
+approbation = true
+idempotent = false
+
+[contrat.donnees]
+cles_personnelles = ["commentaire"]
+retention_jours = 30
+traces_masquees = true
+
+[contrat.evaluation]
+jeu = "evals/cas.yaml"
+en_ci = true

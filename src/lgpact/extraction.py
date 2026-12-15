@@ -12,13 +12,15 @@ import hashlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from lgaudit import heuristiques as h
-from lgaudit.modele import (
+from lgpact import heuristiques as h
+from lgpact.config import Contrat
+from lgpact.modele import (
     END,
     INCONNU,
     START,
     Arete,
     AreteConditionnelle,
+    ChargeInterruption,
     Checkpointer,
     Cle,
     EffetDeBord,
@@ -62,6 +64,17 @@ class Module:
 
     def segment(self, noeud: ast.AST) -> str:
         return ast.get_source_segment(self.source, noeud) or ""
+
+
+def est_test(relatif: str) -> bool:
+    parties = relatif.split("/")
+    nom = parties[-1]
+    return (
+        any(p in {"tests", "test", "testing"} for p in parties[:-1])
+        or nom.startswith("test_")
+        or nom.endswith("_test.py")
+        or nom == "conftest.py"
+    )
 
 
 def nom_module(chemin: str) -> str:
@@ -145,9 +158,23 @@ def texte(noeud: ast.AST) -> str:
 class Index:
     """Tous les modules du projet audité, pour résoudre les noms d'un fichier à l'autre."""
 
-    def __init__(self, modules: list[Module]):
+    def __init__(self, modules: list[Module], contrat: Contrat | None = None):
         self.modules = modules
+        self.contrat = contrat  # les effets déclarés par l'équipe, s'il y en a
         self.par_nom = {m.nom: m for m in modules}
+        self._appels: dict[str, list[tuple[Portee, ast.Call]]] = {}
+
+    def appels(self, module: Module) -> list[tuple[Portee, ast.Call]]:
+        """Tous les appels d'un module, chacun avec la portée où il est écrit."""
+        if module.chemin not in self._appels:
+            self._appels[module.chemin] = [
+                (portee, appel)
+                for portee in portees(module)
+                for instr in portee.corps
+                if not isinstance(instr, FONCTIONS | ast.ClassDef)
+                for appel in appels_dans(instr)
+            ]
+        return self._appels[module.chemin]
 
     def module_de(self, nom_pointe: str) -> Module | None:
         if nom_pointe in self.par_nom:
@@ -200,6 +227,7 @@ class Portee:
     parent: Portee | None = None
     classe: ast.ClassDef | None = None
     parametres: set[str] = field(default_factory=set)
+    definition: ast.AST | None = None  # la fonction dont c'est le corps
     _fonctions: dict[str, ast.AST] | None = None
     _affectations: dict[str, list[ast.AST]] | None = None
 
@@ -295,7 +323,13 @@ def _portees(portee: Portee) -> Iterator[Portee]:
             nom = instr.name if portee.nom == "<module>" else f"{portee.nom}.{instr.name}"
             yield from _portees(
                 Portee(
-                    portee.module, nom, instr.body, parent=portee, classe=portee.classe, parametres=parametres
+                    portee.module,
+                    nom,
+                    instr.body,
+                    parent=portee,
+                    classe=portee.classe,
+                    parametres=parametres,
+                    definition=instr,
                 )
             )
         elif isinstance(instr, ast.ClassDef):
@@ -728,6 +762,7 @@ def ajouter_sequence(
 
 # =========================================================================== compile et checkpointer
 
+PROFONDEUR_CHECKPOINTER = 6  # nombre de noms, d'appels et de paramètres suivis avant d'abandonner
 PERSISTANTS = (
     "postgres",
     "sqlite",
@@ -745,9 +780,137 @@ PERSISTANTS = (
 )
 
 
+PRIORITE_GENRES = ("persistant", "inconnu", "memoire", "herite", "absent")
+
+
+def combiner_checkpointers(resultats: list[Checkpointer]) -> Checkpointer | None:
+    """Plusieurs valeurs possibles : la plus durable l'emporte, puis celle qu'on n'a pas su lire."""
+    for genre in PRIORITE_GENRES:
+        for r in resultats:
+            if r.genre == genre:
+                return r
+    return None
+
+
+def portee_de_fonction(module: Module, definition: ast.AST, parent: Portee | None = None) -> Portee:
+    arguments = definition.args  # type: ignore[attr-defined]
+    parametres = {a.arg for a in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]}
+    return Portee(
+        module,
+        definition.name,  # type: ignore[attr-defined]
+        definition.body,  # type: ignore[attr-defined]
+        parent or Portee(module, "<module>", module.arbre.body),
+        parametres=parametres,
+        definition=definition,
+    )
+
+
+def valeurs_rendues(definition: ast.AST) -> list[ast.AST]:
+    """Les valeurs des `return` et des `yield` d'une fonction, sans entrer dans les fonctions imbriquées."""
+    valeurs: list[ast.AST] = []
+    pile: list[ast.AST] = list(definition.body)  # type: ignore[attr-defined]
+    while pile:
+        n = pile.pop()
+        if isinstance(n, FONCTIONS | ast.Lambda | ast.ClassDef):
+            continue
+        if isinstance(n, ast.Return | ast.Yield) and n.value is not None:
+            valeurs.append(n.value)
+        pile.extend(ast.iter_child_nodes(n))
+    return valeurs
+
+
+def module_de_l_alias(module: Module, alias: str) -> Module | None:
+    if INDEX_COURANT is None:
+        return None
+    if alias in module.modules_importes:
+        return INDEX_COURANT.module_de(module.modules_importes[alias])
+    if alias in module.imports:
+        source, original = module.imports[alias]
+        return INDEX_COURANT.module_de(f"{source}.{original}" if source else original)
+    return None
+
+
+def fonction_appelee(appel: ast.Call, portee: Portee) -> tuple[Module, ast.AST, Portee | None] | None:
+    """La fonction du projet que cet appel exécute, si elle se résout par son nom."""
+    f = appel.func
+    trouve = None
+    if isinstance(f, ast.Name):
+        trouve = portee.chercher_fonction(f.id)
+    elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+        if f.value.id in {"self", "cls"} and portee.classe is not None:
+            for instr in portee.classe.body:
+                if isinstance(instr, FONCTIONS) and instr.name == f.attr:
+                    trouve = (portee.module, instr, None)
+        else:
+            cible = module_de_l_alias(portee.module, f.value.id)
+            if cible and f.attr in cible.fonctions:
+                trouve = (cible, cible.fonctions[f.attr], None)
+    return trouve if trouve and isinstance(trouve[1], FONCTIONS) else None
+
+
+def classer_parametre(nom: str, portee: Portee, profondeur: int) -> Checkpointer | None:
+    """Un checkpointer reçu en paramètre : on le cherche là où la fonction est appelée, hors tests."""
+    p: Portee | None = portee
+    while p is not None and nom not in p.parametres:
+        p = p.parent
+    if p is None or p.definition is None or INDEX_COURANT is None:
+        return None
+    definition = p.definition
+    arguments = definition.args  # type: ignore[attr-defined]
+    positionnels = [*arguments.posonlyargs, *arguments.args]
+    noms = [a.arg for a in positionnels]
+    decalage = 1 if p.classe is not None and noms[:1] in (["self"], ["cls"]) else 0
+    position = noms.index(nom) - decalage if nom in noms else None
+    defaut: ast.AST | None = None
+    annotation: ast.AST | None = None
+    if nom in noms:
+        rang = noms.index(nom) - (len(noms) - len(arguments.defaults))
+        defaut = arguments.defaults[rang] if rang >= 0 else None
+        annotation = positionnels[noms.index(nom)].annotation
+    for a, d in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True):
+        if a.arg == nom:
+            defaut, annotation = d, a.annotation
+    resultats: list[Checkpointer] = []
+    for module in INDEX_COURANT.modules:
+        if est_test(module.chemin):
+            continue
+        for site, appel in INDEX_COURANT.appels(module):
+            vise = fonction_appelee(appel, site)
+            if vise is None or vise[1] is not definition:
+                continue
+            ou = f"{module.chemin}:{appel.lineno}"
+            valeur = next((kw.value for kw in appel.keywords if kw.arg == nom), None)
+            if valeur is None and position is not None and position < len(appel.args):
+                valeur = appel.args[position]
+            etoile = any(kw.arg is None for kw in appel.keywords) or any(
+                isinstance(a, ast.Starred) for a in appel.args
+            )
+            if etoile and (valeur is None or isinstance(valeur, ast.Starred)):
+                resultats.append(Checkpointer("inconnu", f"arguments dépliés, {ou}"))
+            elif valeur is not None:
+                r = classer_checkpointer(valeur, site, profondeur + 1)
+                resultats.append(Checkpointer(r.genre, f"{r.texte}, passé par {ou}"))
+            elif defaut is not None:
+                r = classer_checkpointer(defaut, p.parent or p, profondeur + 1)
+                resultats.append(Checkpointer(r.genre, f"valeur par défaut {r.texte}, {ou}"))
+    trouve = combiner_checkpointers(resultats)
+    if trouve is not None:
+        return trouve
+    # Aucun appel lu dans le projet : reste l'annotation du paramètre. La valeur par défaut ne dit rien
+    # de ce que passe un appelant qu'on ne voit pas.
+    note = texte(annotation).lower() if annotation is not None else ""
+    if "memorysaver" in note or "inmemory" in note:
+        return Checkpointer("memoire", f"paramètre annoté {texte(annotation)}")
+    if any(mot in note for mot in PERSISTANTS):
+        return Checkpointer("persistant", f"paramètre annoté {texte(annotation)}")
+    return None
+
+
 def classer_checkpointer(expr: ast.AST | None, portee: Portee, profondeur: int = 0) -> Checkpointer:
     if expr is None:
         return Checkpointer("absent")
+    if isinstance(expr, ast.Await):
+        expr = expr.value
     t = texte(expr)
     ligne = getattr(expr, "lineno", 0)
     if isinstance(expr, ast.Constant):
@@ -768,12 +931,26 @@ def classer_checkpointer(expr: ast.AST | None, portee: Portee, profondeur: int =
             return Checkpointer("memoire", t, ligne)
         if any(p in bas for p in PERSISTANTS):
             return Checkpointer("persistant", t, ligne)
+        # Une fonction du projet qui construit le checkpointer : on lit ce qu'elle rend.
+        appelee = fonction_appelee(expr, portee) if profondeur < PROFONDEUR_CHECKPOINTER else None
+        if appelee:
+            module, definition, parent = appelee
+            interne = portee_de_fonction(module, definition, parent)
+            rendu = combiner_checkpointers(
+                [classer_checkpointer(v, interne, profondeur + 1) for v in valeurs_rendues(definition)]
+            )
+            if rendu is not None:
+                return Checkpointer(rendu.genre, f"{t} → {rendu.texte} ({module.chemin})", ligne)
         return Checkpointer("inconnu", t, ligne)
-    if isinstance(expr, ast.Name | ast.Attribute) and profondeur < 4:
+    if isinstance(expr, ast.Name | ast.Attribute) and profondeur < PROFONDEUR_CHECKPOINTER:
         valeur = portee.chercher_valeur(t)
         if valeur is not None:
             resultat = classer_checkpointer(valeur, portee, profondeur + 1)
             return Checkpointer(resultat.genre, t + " = " + resultat.texte, ligne)
+        if isinstance(expr, ast.Name):
+            recu = classer_parametre(t, portee, profondeur)
+            if recu is not None:
+                return Checkpointer(recu.genre, f"paramètre {t} : {recu.texte}", ligne)
     return Checkpointer("inconnu", t, ligne)
 
 
@@ -922,6 +1099,201 @@ def est_interrupt(appel: ast.Call, module: Module) -> bool:
     return False
 
 
+def valeurs_locales(nom: str, portee: Portee) -> list[ast.AST] | None:
+    """Toutes les valeurs affectées à un nom dans la portée la plus proche ; None pour un paramètre."""
+    p: Portee | None = portee
+    while p is not None:
+        valeurs = p.affectations().get(nom)
+        if valeurs:
+            return valeurs
+        if nom in p.parametres:
+            return None
+        p = p.parent
+    return None
+
+
+def est_nul(expr: ast.AST, portee: Portee, profondeur: int = 0) -> bool:
+    """`None`, une chaîne vide, ou un nom qui ne reçoit jamais autre chose."""
+    if isinstance(expr, ast.Constant):
+        return expr.value is None or (isinstance(expr.value, str) and not expr.value.strip())
+    if isinstance(expr, ast.JoinedStr):
+        return not expr.values
+    if isinstance(expr, ast.Name) and profondeur < 3:
+        valeurs = valeurs_locales(expr.id, portee)
+        return bool(valeurs) and all(est_nul(v, portee, profondeur + 1) for v in valeurs)
+    return False
+
+
+def _est_get(n: ast.Call) -> bool:
+    return isinstance(n.func, ast.Attribute) and n.func.attr == "get" and bool(n.args)
+
+
+def _etat_cle(etiquette: str, expr: ast.AST, portee: Portee, profondeur: int = 0) -> str:
+    """« passee », « nulle » ou "" : ce que cet argument dit d'une clé d'idempotence."""
+    if etiquette and h.CLE_IDEMPOTENCE.search(etiquette):
+        return "nulle" if est_nul(expr, portee) else "passee"
+    etats: set[str] = set()
+    for n in ast.walk(expr):
+        if isinstance(n, ast.Dict):
+            for k, v in zip(n.keys, n.values, strict=True):
+                if (
+                    isinstance(k, ast.Constant)
+                    and isinstance(k.value, str)
+                    and h.CLE_IDEMPOTENCE.search(k.value)
+                ):
+                    etats.add("nulle" if est_nul(v, portee) else "passee")
+        elif isinstance(n, ast.keyword) and n.arg and h.CLE_IDEMPOTENCE.search(n.arg):
+            etats.add("nulle" if est_nul(n.value, portee) else "passee")
+        elif isinstance(n, ast.Name):
+            if h.CLE_IDEMPOTENCE.search(n.id):
+                etats.add("nulle" if est_nul(n, portee) else "passee")
+            elif profondeur < 3:
+                # Une variable dérivée : `travail = calculer_cle_idempotence(...)`, puis `job_id=travail`.
+                for valeur in valeurs_locales(n.id, portee) or []:
+                    etats.add(_etat_cle("", valeur, portee, profondeur + 1))
+        elif isinstance(n, ast.Attribute) and h.CLE_IDEMPOTENCE.search(n.attr):
+            etats.add("passee")
+        elif isinstance(n, ast.Subscript | ast.Call):
+            # `etat["cle_idempotence"]`, `etat.get("request_id")` : lue dans l'état, valeur inconnue.
+            lue = n.slice if isinstance(n, ast.Subscript) else n.args[0] if _est_get(n) else None
+            if (
+                isinstance(lue, ast.Constant)
+                and isinstance(lue.value, str)
+                and h.CLE_IDEMPOTENCE.search(lue.value)
+            ):
+                etats.add("passee")
+    return "passee" if "passee" in etats else "nulle" if "nulle" in etats else ""
+
+
+def cle_idempotence(appel: ast.Call, portee: Portee) -> tuple[str, str]:
+    """La clé d'idempotence réellement passée à l'appel d'un effet : (état, texte de l'argument).
+
+    Un nom qui ressemble à une clé ne compte que s'il arrive dans les arguments de l'appel (ou d'un
+    maillon de la chaîne d'appels), directement ou par une variable qui en dérive, et s'il ne vaut
+    pas `None` ou une chaîne vide.
+    """
+    arguments: list[tuple[str, ast.AST]] = []
+    courant: ast.AST = appel
+    while isinstance(courant, ast.Call):
+        methode = courant.func.attr if isinstance(courant.func, ast.Attribute) else ""
+        methode = methode if courant is not appel and h.CLE_IDEMPOTENCE.search(methode) else ""
+        arguments += [(methode, a) for a in courant.args]
+        arguments += [(kw.arg or methode, kw.value) for kw in courant.keywords]
+        courant = courant.func.value if isinstance(courant.func, ast.Attribute) else courant.func
+    nulle = ""
+    for etiquette, expr in arguments:
+        etat = _etat_cle(etiquette, expr, portee)
+        ecrit = (f"{etiquette}=" if etiquette else "") + texte(expr)
+        if etat == "passee":
+            return "passee", ecrit
+        if etat == "nulle" and not nulle:
+            nulle = ecrit
+    return ("nulle", nulle) if nulle else ("", "")
+
+
+def controle_idempotence(definition: ast.AST) -> bool:
+    """Un contrôle qui rend le nœud rejouable sans clé : upsert, `ON CONFLICT`, test « déjà fait ».
+
+    Lu dans les requêtes, les noms d'appels et les conditions ; un commentaire ou une docstring
+    qui parle d'idempotence ne compte pas.
+    """
+    corps = getattr(definition, "body", None)
+    doc = (
+        corps[0].value
+        if isinstance(corps, list)
+        and corps
+        and isinstance(corps[0], ast.Expr)
+        and isinstance(corps[0].value, ast.Constant)
+        else None
+    )
+    for n in ast.walk(definition):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and n is not doc:
+            ecrits, motif = [n.value], h.CONTROLE_IDEMPOTENCE
+        elif isinstance(n, ast.Call):
+            ecrits, motif = [texte(n.func)], h.CONTROLE_IDEMPOTENCE
+        elif isinstance(n, ast.If | ast.While | ast.IfExp | ast.Assert):
+            ecrits, motif = [texte(n.test)], h.DEJA_FAIT
+        elif isinstance(n, ast.comprehension):
+            ecrits, motif = [texte(c) for c in n.ifs], h.DEJA_FAIT
+        else:
+            continue
+        if any(motif.search(e) for e in ecrits):
+            return True
+    return False
+
+
+def charge_interruption(appel: ast.Call, portee: Portee, etat: str) -> ChargeInterruption:
+    """Ce que la valeur passée à `interrupt()` cite : clés d'état, noms, attributs.
+
+    Ce qui passe par une empreinte ou un masque (`hash`, `len`, `masquer`…) n'est pas compté.
+    """
+    charge = ChargeInterruption(ligne=appel.lineno)
+    valeur = (
+        appel.args[0] if appel.args else next((kw.value for kw in appel.keywords if kw.arg == "value"), None)
+    )
+    if valeur is None:
+        return charge
+
+    def sure(n: ast.AST) -> bool:
+        return isinstance(n, ast.Call) and bool(
+            set(h.mots(texte(n.func).split(".")[-1])) & h.ENVELOPPES_SURES
+        )
+
+    def lire(expr: ast.AST, profondeur: int) -> None:
+        pile = [expr]
+        while pile:
+            n = pile.pop()
+            if isinstance(n, ast.Lambda) or sure(n):
+                continue
+            if isinstance(n, ast.Call):
+                arguments = list(n.args)
+                if (
+                    isinstance(n.func, ast.Attribute)
+                    and n.func.attr == "get"
+                    and arguments
+                    and isinstance(arguments[0], ast.Constant)
+                    and isinstance(arguments[0].value, str)
+                ):
+                    charge.noms.append(arguments.pop(0).value)
+                    if not isinstance(n.func.value, ast.Name):
+                        pile.append(n.func.value)
+                elif isinstance(n.func, ast.Attribute):
+                    pile.append(n.func.value)  # `etat["nom"].strip()` : le récepteur compte
+                pile.extend(arguments)
+                pile.extend(kw.value for kw in n.keywords)
+            elif isinstance(n, ast.Subscript):
+                if isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str):
+                    charge.noms.append(n.slice.value)
+                    if not isinstance(n.value, ast.Name):
+                        pile.append(n.value)
+                else:
+                    pile += [n.value, n.slice]
+            elif isinstance(n, ast.Attribute):
+                charge.noms.append(n.attr)
+                if not isinstance(n.value, ast.Name):
+                    pile.append(n.value)
+            elif isinstance(n, ast.Name):
+                if n.id == etat:
+                    charge.etat_entier = True
+                    continue
+                charge.noms.append(n.id)
+                if profondeur < 2:
+                    for affectee in valeurs_locales(n.id, portee) or []:
+                        lire(affectee, profondeur + 1)
+            elif isinstance(n, ast.Dict):
+                for k, v in zip(n.keys, n.values, strict=True):
+                    nommee = isinstance(k, ast.Constant) and isinstance(k.value, str)
+                    if nommee and not isinstance(v, ast.Constant) and not sure(v):
+                        charge.noms.append(k.value)  # type: ignore[union-attr]
+                    pile.append(v)
+            else:
+                pile.extend(ast.iter_child_nodes(n))
+
+    lire(valeur, 0)
+    charge.noms = list(dict.fromkeys(charge.noms))
+    return charge
+
+
 def analyser_fonction(
     definition: ast.AST, module: Module, portee: Portee, index: Index, nom: str, profondeur: int = 0
 ) -> Fonction:
@@ -935,7 +1307,13 @@ def analyser_fonction(
             a.arg for a in [*definition.args.posonlyargs, *definition.args.args, *definition.args.kwonlyargs]
         }
         portee_interne = Portee(
-            module, f"{portee.nom}.{definition.name}", definition.body, portee, portee.classe, params
+            module,
+            f"{portee.nom}.{definition.name}",
+            definition.body,
+            portee,
+            portee.classe,
+            params,
+            definition=definition,
         )
     connues = portee_interne.constantes()
 
@@ -944,7 +1322,13 @@ def analyser_fonction(
     if litteral:
         fn.destinations_command = litteral
 
-    sources = [module.segment(definition)]
+    # L'état est le premier paramètre du nœud ; dans une fonction appelée par le nœud, on ne sait pas.
+    arguments = getattr(definition, "args", None)
+    positionnels = [a.arg for a in [*arguments.posonlyargs, *arguments.args]] if arguments else []
+    positionnels = positionnels[1:] if positionnels[:1] in (["self"], ["cls"]) else positionnels
+    param_etat = positionnels[0] if positionnels and profondeur == 0 else ""
+
+    controles = [controle_idempotence(definition)]
     positions_interrupt: list[ast.AST] = []
     effets: list[tuple[EffetDeBord, ast.AST]] = []
     for instr in corps:
@@ -953,14 +1337,32 @@ def analyser_fonction(
             if est_interrupt(appel, module):
                 fn.interruptions.append(appel.lineno)
                 positions_interrupt.append(appel)
+                fn.charges.append(charge_interruption(appel, portee_interne, param_etat))
                 continue
             if t.split(".")[-1] == "Command":
                 lire_command(fn, appel, connues, litteral is not None)
                 continue
             categorie = h.classer_appel(t)
+            # Un appel déclaré au contrat est un effet de bord, quel que soit son nom.
+            declare = index.contrat.effet(t) if index.contrat else None
+            if declare and categorie in {None, "journal"}:
+                categorie = "contrat"
             if categorie:
+                cle, cle_texte = cle_idempotence(appel, portee_interne)
                 effets.append(
-                    (EffetDeBord(categorie, t, appel.lineno, appel.col_offset, module.chemin), appel)
+                    (
+                        EffetDeBord(
+                            categorie,
+                            t,
+                            appel.lineno,
+                            appel.col_offset,
+                            module.chemin,
+                            declare=declare.appel if declare else "",
+                            cle=cle,
+                            cle_texte=cle_texte,
+                        ),
+                        appel,
+                    )
                 )
                 continue
             # Une fonction du projet appelée par le nœud : on regarde dedans (deux niveaux)
@@ -970,7 +1372,7 @@ def analyser_fonction(
                     m2, d2, p2 = trouve
                     p2 = p2 or Portee(m2, "<module>", m2.arbre.body)
                     sous = analyser_fonction(d2, m2, p2, index, appel.func.id, profondeur + 1)
-                    sources.append(m2.segment(d2))
+                    controles.append(sous.idempotence)
                     for e in sous.effets_tous:
                         effets.append(
                             (
@@ -981,6 +1383,9 @@ def analyser_fonction(
                                     appel.col_offset,
                                     module.chemin,
                                     via=appel.func.id,
+                                    declare=e.declare,
+                                    cle=e.cle,
+                                    cle_texte=e.cle_texte,
                                 ),
                                 appel,
                             )
@@ -988,9 +1393,12 @@ def analyser_fonction(
                     if sous.interruptions:
                         fn.interruptions.append(appel.lineno)
                         positions_interrupt.append(appel)
+                        fn.charges += [
+                            ChargeInterruption(appel.lineno, c.noms, c.etat_entier) for c in sous.charges
+                        ]
     fn.effets_tous = [e for e, _ in effets]
     fn.empreinte = hashlib.sha256("".join(ast.dump(i) for i in corps).encode()).hexdigest()[:16]
-    fn.idempotence = any(h.IDEMPOTENCE.search(s or "") for s in sources)
+    fn.idempotence = any(controles)
     if positions_interrupt and isinstance(definition, FONCTIONS):
         parents = carte_parents(definition)
         for effet, appel in effets:

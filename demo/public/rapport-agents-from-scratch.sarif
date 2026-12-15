@@ -5,9 +5,9 @@
     {
       "tool": {
         "driver": {
-          "name": "lgaudit",
+          "name": "lgpact",
           "version": "0.1.0",
-          "informationUri": "https://github.com/andrami-pro/lgaudit",
+          "informationUri": "https://github.com/andrami-pro/lgpact",
           "rules": [
             {
               "id": "LGA201",
@@ -58,7 +58,7 @@
                 "text": "Effet de bord sensible sans approbation humaine"
               },
               "fullDescription": {
-                "text": "Pour un agent qui exécute des requêtes, envoie des messages ou écrit des données, une validation humaine avant l'action est la barrière la plus simple contre une erreur du modèle. lgaudit cherche un nœud contenant `interrupt()` ou un `interrupt_before` sur tous les chemins qui mènent au nœud."
+                "text": "Pour un agent qui exécute des requêtes, envoie des messages ou écrit des données, une validation humaine avant l'action est la barrière la plus simple contre une erreur du modèle. lgpact cherche un nœud contenant `interrupt()` ou un `interrupt_before` sur tous les chemins qui mènent au nœud."
               },
               "help": {
                 "text": "Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.\nCorrection : Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible."
@@ -142,7 +142,7 @@
                 "text": "Cycle sans compteur ni garde"
               },
               "fullDescription": {
-                "text": "Une boucle (autocorrection, agent ↔ outils) qui ne s'arrête que sur la décision du modèle peut tourner jusqu'à `recursion_limit` : coût, latence et erreur finale. lgaudit cherche une comparaison numérique dans les fonctions de routage du cycle ou un compteur dans l'état."
+                "text": "Une boucle (autocorrection, agent ↔ outils) qui ne s'arrête que sur la décision du modèle peut tourner jusqu'à `recursion_limit` : coût, latence et erreur finale. lgpact cherche une comparaison numérique dans les fonctions de routage du cycle ou un compteur dans l'état."
               },
               "help": {
                 "text": "Une boucle du graphe ne montre aucun compteur ni condition d'arrêt chiffrée.\nCorrection : Ajouter un compteur dans l'état (`tentatives`) et une comparaison dans la fonction de routage."
@@ -205,7 +205,7 @@
                 "text": "Dépendance LangChain/LangGraph vulnérable"
               },
               "fullDescription": {
-                "text": "lgaudit lance `pip-audit` sur les versions de `langchain*`/`langgraph*` trouvées dans le lockfile ou les fichiers de dépendances. Un avis de gravité critique ferme la porte. Si `pip-audit` n'est pas disponible ou ne peut pas joindre sa base, le constat est « non vérifié » : jamais un faux vert."
+                "text": "lgpact lance `pip-audit` sur les versions de `langchain*`/`langgraph*` trouvées dans le lockfile ou les fichiers de dépendances. Un avis de gravité critique ferme la porte. Si `pip-audit` n'est pas disponible ou ne peut pas joindre sa base, le constat est « non vérifié » : jamais un faux vert."
               },
               "help": {
                 "text": "Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.\nCorrection : Mettre à jour vers une version corrigée (`fix_versions` du constat)."
@@ -226,7 +226,7 @@
                 "text": "Évaluations absentes de la CI"
               },
               "fullDescription": {
-                "text": "Des évaluations lancées seulement à la main finissent par ne plus l'être. lgaudit cherche leur mention dans les fichiers de CI (GitHub Actions, GitLab CI…) ou dans une cible `make` appelée par la CI."
+                "text": "Des évaluations lancées seulement à la main finissent par ne plus l'être. lgpact cherche leur mention dans les fichiers de CI (GitHub Actions, GitLab CI…) ou dans une cible `make` appelée par la CI."
               },
               "help": {
                 "text": "Des évaluations existent mais aucune CI ne les lance.\nCorrection : Lancer les évaluations dans la CI, au moins une version rapide et gratuite (modèle simulé ou cassette)."

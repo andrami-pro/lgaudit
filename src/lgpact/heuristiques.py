@@ -71,7 +71,32 @@ REQUETE_METHODES = {
     "execute_query",
     "executer_requete",
     "run_sql",
+    "read_sql",
+    "read_sql_query",
+    "read_sql_table",
+    "read_gbq",
 }
+# `db.run(sql)` (SQLDatabase de LangChain), `session.run` (Neo4j) : le récepteur dit que c'est une requête.
+REQUETE_RUN = {"run", "arun", "run_no_throw"}
+RECEPTEURS_SQL = {
+    "db",
+    "database",
+    "bdd",
+    "sql",
+    "sqldb",
+    "dwh",
+    "warehouse",
+    "entrepot",
+    "bigquery",
+    "bq",
+    "cursor",
+    "curseur",
+    "conn",
+    "connection",
+    "connexion",
+}
+# `engine.connect().execute(sql)`, `conn.cursor().execute(sql)` : une connexion ouverte en ligne.
+CONNEXIONS = {"cursor", "connect", "connection", "session", "begin", "curseur", "connexion"}
 REQUETE_MOTS = {"executer", "execute", "requete", "query"}
 ECRITURE = {
     "write",
@@ -187,6 +212,8 @@ def classer_appel(texte: str) -> str | None:
     )
     if recepteur_outil and methode in OUTIL_METHODES:
         return "outil"
+    if methode in REQUETE_RUN and len(morceaux) > 1 and set(mots(morceaux[-2])) & RECEPTEURS_SQL:
+        return "requete"
     if recepteur in {"subprocess", "os"} and methode in {
         "run",
         "call",
@@ -295,6 +322,8 @@ def classer_execute(texte: str) -> str | None:
     precedent = re.sub(r"\([^()]*\)", "", texte.rsplit(".", 1)[0])  # retire les arguments simples
     precedent = precedent.rstrip(")").rsplit(".", 1)[-1].split("(")[0]
     jetons = set(mots(precedent))
+    if jetons & CONNEXIONS:
+        return "requete"
     if jetons & LECTURES_API:
         return None
     if jetons & (ENVOI | {"send"}):
@@ -304,11 +333,14 @@ def classer_execute(texte: str) -> str | None:
     return None
 
 
-IDEMPOTENCE = re.compile(
-    r"idempot|dedup|d[ée]j[àa]_|already_|request_id|operation_id|cle_unique|unique_key|"
-    r"upsert|on\s+conflict|\bmerge\b|if_not_exists|insert_or_ignore|insert\s+or\s+ignore",
-    re.IGNORECASE,
+# Une clé d'idempotence se reconnaît à son nom ; elle ne compte que passée à l'appel de l'effet.
+CLE_IDEMPOTENCE = re.compile(r"idempot|dedup|request_id|operation_id|cle_unique|unique_key", re.IGNORECASE)
+# Un contrôle qui rend l'effet idempotent sans clé : écrit dans une requête ou un nom d'appel.
+CONTROLE_IDEMPOTENCE = re.compile(
+    r"upsert|on\s+conflict|\bmerge\b|if_not_exists|insert_or_ignore|insert\s+or\s+ignore", re.IGNORECASE
 )
+# Un test « déjà fait » : il ne compte que dans une condition.
+DEJA_FAIT = re.compile(r"idempot|dedup|d[ée]j[àa]_|already_|request_id|operation_id", re.IGNORECASE)
 
 # --------------------------------------------------------------------------- données personnelles
 

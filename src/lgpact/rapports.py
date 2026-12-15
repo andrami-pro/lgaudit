@@ -7,10 +7,10 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from lgaudit import __version__
-from lgaudit.catalogue import AVERTISSEMENT, BLOQUANT, FAMILLES, PAR_CODE, REGLES
-from lgaudit.modele import END, START, Graphe, Projet
-from lgaudit.regles import Constat, porte_fermee
+from lgpact import __version__
+from lgpact.catalogue import AVERTISSEMENT, BLOQUANT, FAMILLES, PAR_CODE, REGLES
+from lgpact.modele import END, START, Graphe, Projet
+from lgpact.regles import Constat, porte_fermee
 
 SCHEMA_JSON = 1
 
@@ -26,8 +26,10 @@ class Resultat:
     date: str
     mode: str = "audit"  # audit | comparaison
     base: str = ""
+    tete: str = ""  # révision comparée passée par --head ; vide : l'arbre de travail
     limites: list[str] = field(default_factory=list)
     fichier_defaut: str = ""
+    contrat: bool = False  # la configuration porte un contrat
 
     @property
     def fermee(self) -> bool:
@@ -41,6 +43,16 @@ class Resultat:
             ),
             "derogations": sum(1 for c in self.constats if c.derogation),
         }
+
+    @property
+    def non_audites(self) -> int:
+        """Parties du projet que lgpact n'a pas lues (LGA003), hors dérogations."""
+        return sum(1 for c in self.constats if c.code == "LGA003" and not c.derogation)
+
+    def reserve(self) -> str:
+        """À dire à côté de l'état de la porte : une porte ouverte sur un audit partiel n'est pas un vert."""
+        n = self.non_audites
+        return f"audit partiel, {n} partie(s) du projet non auditée(s) (LGA003)" if n else ""
 
 
 def endroit_texte(c: Constat) -> str:
@@ -60,7 +72,7 @@ def terminal(r: Resultat) -> str:
     console = Console(file=tampon, force_terminal=False, width=110, highlight=False, soft_wrap=False)
     titre = "Comparaison" if r.mode == "comparaison" else "Audit"
     console.print(
-        f"[bold]lgaudit {__version__}[/] · {titre} de {r.nom} · révision {r.revision}"
+        f"[bold]lgpact {__version__}[/] · {titre} de {r.nom} · révision {r.revision}"
         + (f" (base {r.base})" if r.base else "")
     )
     console.print(
@@ -101,15 +113,18 @@ def terminal(r: Resultat) -> str:
     for limite in r.limites:
         console.print(f"[dim]Limite : {limite}[/]")
     n = r.compte()
+    reserve = f" [bold yellow]Attention[/] : {r.reserve()}." if r.reserve() else ""
     if r.fermee:
         console.print(
             f"\n[bold red]Porte fermée[/] : {n['bloquants']} constat(s) bloquant(s), "
-            f"{n['avertissements']} avertissement(s), {n['derogations']} dérogation(s)."
+            f"{n['avertissements']} avertissement(s), {n['derogations']} dérogation(s).{reserve}",
+            soft_wrap=True,
         )
     else:
         console.print(
             f"\n[bold green]Porte ouverte[/] : 0 constat bloquant, {n['avertissements']} avertissement(s), "
-            f"{n['derogations']} dérogation(s)."
+            f"{n['derogations']} dérogation(s).{reserve}",
+            soft_wrap=True,
         )
     return tampon.getvalue()
 
@@ -181,7 +196,7 @@ def markdown(r: Resultat) -> str:
     n = r.compte()
     porte = "**fermée**" if r.fermee else "**ouverte**"
     sortie = [
-        f"# Rapport lgaudit : {r.nom}",
+        f"# Rapport lgpact : {r.nom}",
         "",
         "| | |",
         "|---|---|",
@@ -190,8 +205,8 @@ def markdown(r: Resultat) -> str:
         f"| Date | {r.date} |",
         f"| Type | {'comparaison de deux versions' if r.mode == 'comparaison' else 'audit'} |",
         f"| Porte | {porte} : {n['bloquants']} bloquant(s), {n['avertissements']} avertissement(s), "
-        f"{n['derogations']} dérogation(s) |",
-        f"| Outil | lgaudit {__version__}, règles déterministes, code lu sans être exécuté |",
+        f"{n['derogations']} dérogation(s)" + (f" · {r.reserve()}" if r.reserve() else "") + " |",
+        f"| Outil | lgpact {__version__}, règles déterministes, code lu sans être exécuté |",
         "",
         "## En bref",
         "",
@@ -201,7 +216,7 @@ def markdown(r: Resultat) -> str:
         familles[PAR_CODE[c.code].famille]["derogation" if c.derogation else c.gravite] += 1
     sortie += ["| Famille | Bloquants | Avertissements | Dérogations |", "|---|---:|---:|---:|"]
     for famille in FAMILLES.values():
-        if famille == "configuration" and not familles.get(famille):
+        if famille in {"configuration", "contrat"} and not familles.get(famille):
             continue
         cpt = familles.get(famille, Counter())
         sortie.append(f"| {famille} | {cpt[BLOQUANT]} | {cpt[AVERTISSEMENT]} | {cpt['derogation']} |")
@@ -249,6 +264,19 @@ def markdown(r: Resultat) -> str:
             )
         sortie.append("")
 
+    # ------------------------------------------------------------ migration
+    a_migrer = sorted({c.code for c in actifs if c.code in {"LGA101", "LGA102"}})
+    if r.mode == "comparaison" and a_migrer:
+        commande = f"lgpact migrate --base {r.base}" + (f" --head {r.tete}" if r.tete else "")
+        sortie += [
+            "## Migration proposée",
+            "",
+            f"{' et '.join(a_migrer)} se corrigent sans rien retirer : garder l'ancien nœud ou l'ancienne clé "
+            f"le temps que les fils en cours se terminent. `{commande}` écrit ce changement (fragment Python "
+            "dans la syntaxe du fichier, dérogation à coller, clé à redéclarer), sans modifier le projet.",
+            "",
+        ]
+
     # ------------------------------------------------------------ PO et DPO
     sortie += ["## Pour le PO et le DPO", ""]
     sortie += [
@@ -270,7 +298,7 @@ def markdown(r: Resultat) -> str:
         for code, nombre in Counter(c.code for c in rgpd).items():
             sortie.append(f"- {PAR_CODE[code].pour_po} ({code}, {nombre} endroit(s))")
     else:
-        sortie.append("- Aucun risque relevé par les règles de lgaudit sur les données personnelles.")
+        sortie.append("- Aucun risque relevé par les règles de lgpact sur les données personnelles.")
     sortie += [
         "- Ces règles lisent les noms de clés, la persistance et la configuration des traces ; elles ne "
         "remplacent pas une analyse d'impact (AIPD) ni la revue du registre de traitements.",
@@ -333,7 +361,13 @@ def markdown(r: Resultat) -> str:
         "peut être incomplet. Ce qui n'est pas résolu est marqué inconnu et ne produit jamais de constat "
         "bloquant."
     )
-    sortie.append("- Les effets de bord et les données personnelles sont repérés par leur nom dans le code.")
+    sortie.append(
+        "- Les effets de bord et les données personnelles sont repérés par leur nom dans le code"
+        + (", et par le contrat de l'agent là où il se prononce." if r.contrat else ".")
+    )
+    for c in r.constats:
+        if c.code == "LGA003" and not c.derogation:
+            sortie.append(f"- Non audité ({endroit_texte(c)}) : {c.message}")
     for g in r.projet.graphes:
         if g.inconnu:
             sortie.append(f"- `{g.nom}` : une partie des nœuds ou des arêtes n'a pas pu être résolue.")
@@ -412,7 +446,7 @@ def graphe_json(g: Graphe) -> dict:
 
 def json_(r: Resultat) -> str:
     donnees = {
-        "outil": "lgaudit",
+        "outil": "lgpact",
         "version": __version__,
         "schema": SCHEMA_JSON,
         "mode": r.mode,
@@ -421,7 +455,7 @@ def json_(r: Resultat) -> str:
         "base": r.base or None,
         "date": r.date,
         "porte": "fermee" if r.fermee else "ouverte",
-        "resume": r.compte(),
+        "resume": {**r.compte(), "non_audites": r.non_audites},
         "constats": [constat_json(c) for c in r.constats],
         "graphes": [graphe_json(g) for g in r.projet.graphes],
         "limites": r.limites,
@@ -474,9 +508,9 @@ def sarif(r: Resultat) -> str:
             {
                 "tool": {
                     "driver": {
-                        "name": "lgaudit",
+                        "name": "lgpact",
                         "version": __version__,
-                        "informationUri": "https://github.com/andrami-pro/lgaudit",
+                        "informationUri": "https://github.com/andrami-pro/lgpact",
                         "rules": regles,
                     }
                 },
