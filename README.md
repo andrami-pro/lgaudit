@@ -1,6 +1,6 @@
 <h1 align="center">lgpact</h1>
 
-<p align="center"><b>Catch the LangGraph changes that silently break paused threads, before they merge.</b></p>
+<p align="center"><b>Build LangGraph agents under contract, and keep paused threads safe through every change.</b></p>
 
 <p align="center">
   <a href="https://github.com/andrami-pro/lgpact/actions/workflows/ci.yml"><img src="https://github.com/andrami-pro/lgpact/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
-<p align="center"><a href="README.fr.md">Version française</a> · <a href="docs/rules.md">Rules</a> · <a href="docs/contrat.md">Agent contract</a> · <a href="#scope">Scope and limits</a></p>
+<p align="center"><a href="README.fr.md">Version française</a> · <a href="#build-an-agent">Build an agent</a> · <a href="docs/rules.md">Rules</a> · <a href="docs/contrat.md">Agent contract</a> · <a href="#scope">Scope and limits</a></p>
 
 <p align="center"><img src="docs/img/gate.svg" alt="Animated terminal: lgpact diff closes the CI gate on a renamed node, lgpact migrate writes the additive fix, the fixed branch reopens the gate" width="900"></p>
 
@@ -37,9 +37,47 @@ Tests rarely catch either: they start fresh threads, not threads paused by the p
 - **`lgpact diff`** compares the pull request with its base. It rebuilds both graphs from source, without running your code, and closes the gate (exit 1) on what breaks paused threads: a node removed or renamed, a state key renamed or narrowed, a reducer changed, a side effect moved before `interrupt()`. Only **new** findings close the gate: existing debt is reported, not blocking.
 - **`lgpact migrate`** writes the additive fix: keep the old node name as an alias for paused threads, with a dated waiver to remove it once they are done. The third line of the output above is that fix.
 - **`lgpact check`** audits a whole project: replay, personal data in checkpoints and traces, graph hygiene, vulnerable `langchain*`/`langgraph*` versions. 30 deterministic rules with stable codes (`LGA201`).
-- **The agent contract** (`[contrat]` in `lgpact.toml`) declares which side effects the agent may produce, which need human approval or an idempotency key, which state keys hold personal data and for how long. `lgpact` checks the code against it, and six skills for coding agents write and maintain it.
+- **The agent contract** (`[contrat]` in `lgpact.toml`) declares which side effects the agent may produce, which need human approval or an idempotency key, which state keys hold personal data and for how long. `lgpact` checks the code against it, and six skills for coding agents write and maintain it, starting with [building a new agent](#build-an-agent).
 
 <p align="center"><img src="docs/img/contrat.en.svg" alt="The agent contract at the centre: create, adopt and change write it; evaluate, the CI gate and explain read it or enforce it" width="860"></p>
+
+## Build an agent
+
+lgpact also helps you **start** a LangGraph agent, so that it is born with the guarantees the gate checks instead of being fixed afterwards. This is done by **`lgpact-create`**, a skill for coding agents (Claude Code, Pi, or any agent that reads the `SKILL.md` format). There is no `lgpact create` command: the coding agent does the work, lgpact checks the result.
+
+**Install the skills** (copies them to `~/.claude/skills/` and `~/.pi/agent/skills/`):
+
+```bash
+git clone https://github.com/andrami-pro/lgpact && cd lgpact && make install-skills
+```
+
+**Then ask your coding agent**, in your own words or with `/lgpact-create` in Claude Code:
+
+```text
+Build me a LangGraph agent that approves expense claims, with a manager in the loop.
+```
+
+**What happens, in order.** No code is written before you accept the contract.
+
+| Step | What the skill does |
+|---|---|
+| 1. Interview, in four rounds | **Business**: who uses the agent, which actions touch the outside world and what happens if one runs twice, which personal data passes through. **Control**: who approves each action, what happens on refusal, how long a thread may stay paused. **Shape**: workflow or tool loop, checkpointer and retention, model. **Proof**: which evals the contract requires. Each question comes with a recommended answer you can accept with "yes". |
+| 2. Check the API | Reads the current LangChain docs and the installed packages before writing, on the points where a model's memory is often outdated (resume, checkpoint retention, trace masking). |
+| 3. Write the contract | `[contrat]` in `lgpact.toml`: side effects, approvals, idempotency, personal data, retention. Decisions with no contract field go to a "Decisions" section of the project README. |
+| 4. Write the skeleton | One node per responsibility; every approved action runs in its own node **after** the `interrupt()`; idempotency keys; a tested purge if the checkpointer has no TTL; `lgpact diff` in CI. |
+| 5. Prove it | Tests of the real graph path with a fake model (nothing runs before approval, an approved action runs once after resume), a check that personal data does not reach LangSmith traces, `lgpact check` open with no waiver, and a deliberate break (effect moved before `interrupt()`) that must close the gate. |
+
+The skill answers in your language; the skill files themselves are written in French. Evals with a real model are a separate step (`lgpact-eval`, [Harbor](https://github.com/harbor-framework/harbor) tasks) and need a model key and Docker; the skill says so when they were not run.
+
+**After that, the same contract guards every change.** Creating and guarding are one tool:
+
+```text
+lgpact-create   interview → contract → skeleton → tests, gate open
+lgpact-change   contract first → code → lgpact diff → lgpact migrate while threads are paused
+CI              lgpact diff on every pull request: a new blocking finding closes the gate
+```
+
+Already have an agent? `lgpact-adopt` reads your code, proposes the contract, and your team confirms it line by line.
 
 ## Found in LangChain's own course
 
@@ -201,6 +239,6 @@ make gate     # ruff, pytest, and lgpact on its own demo scenario
 
 `demo/scenario_migration/generer.sh` rebuilds the repository used in the animation above: the branch `cassante` renames a node and closes the gate, the branch `additive` makes the same change with the migration and keeps it open. The animation and captures are generated from real output by `docs/img/animer.py` and `docs/img/captures.py`.
 
-Design decisions: [ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md) deterministic rules, no model in the gate · [ADR 0002](docs/adr/0002-auditer-et-garder-pas-creer.md) audit and guard · [ADR 0003](docs/adr/0003-lecture-statique-par-defaut.md) static reading by default.
+Design decisions: [ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md) deterministic rules, no model in the gate · [ADR 0004](docs/adr/0004-creer-adopter-garder-sous-contrat.md) build under contract and guard, no code generator in the CLI · [ADR 0003](docs/adr/0003-lecture-statique-par-defaut.md) static reading by default.
 
 License: MIT.

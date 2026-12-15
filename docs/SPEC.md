@@ -17,8 +17,8 @@ Les linters LangGraph existants sont de jeunes projets d'un seul auteur ; l'outi
 ## 2. Ce que lgpact est, et n'est pas
 
 - C'est une **CLI Python** (`lgpact`) avec des règles déterministes (ADR 0001), qui lit le code sans l'exécuter (ADR 0003) et rend une porte par code de sortie.
-- Ce n'est **pas** un générateur de projet (ADR 0002) : le README renvoie vers `langchain-ai/langchain-skills` pour créer.
-- Le modèle n'intervient que dans des **skills** qui expliquent un constat ; elles marchent dans Claude Code et dans Pi (même format `SKILL.md`), donc avec n'importe quel fournisseur, y compris Mistral.
+- La CLI ne génère **pas** de code (ADR 0004, qui remplace l'ADR 0002) : la création d'un agent passe par la skill `lgpact-create`, qui écrit le contrat puis un squelette qui doit passer la porte.
+- Le modèle n'intervient que dans des **skills** (créer, adopter, changer, évaluer, auditer, expliquer), jamais dans la porte ; elles marchent dans Claude Code et dans Pi (même format `SKILL.md`), donc avec n'importe quel fournisseur, y compris Mistral.
 
 ## 3. Utilisateurs
 

@@ -1,6 +1,6 @@
 <h1 align="center">lgpact</h1>
 
-<p align="center"><b>Repérer, avant la fusion, les changements LangGraph qui cassent en silence les fils en pause.</b></p>
+<p align="center"><b>Construire des agents LangGraph sous contrat, et protéger les fils en pause à chaque changement.</b></p>
 
 <p align="center">
   <a href="https://github.com/andrami-pro/lgpact/actions/workflows/ci.yml"><img src="https://github.com/andrami-pro/lgpact/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="Licence MIT"></a>
 </p>
 
-<p align="center"><a href="README.md">English version</a> · <a href="docs/regles.md">Règles</a> · <a href="docs/contrat.md">Contrat de l'agent</a> · <a href="GLOSSARY.md">Glossaire</a> · <a href="#périmètre">Périmètre et limites</a></p>
+<p align="center"><a href="README.md">English version</a> · <a href="#construire-un-agent">Construire un agent</a> · <a href="docs/regles.md">Règles</a> · <a href="docs/contrat.md">Contrat de l'agent</a> · <a href="GLOSSARY.md">Glossaire</a> · <a href="#périmètre">Périmètre et limites</a></p>
 
 <p align="center"><img src="docs/img/gate.fr.svg" alt="Terminal animé : lgpact diff ferme la porte de CI sur un nœud renommé, lgpact migrate écrit la correction additive, la branche corrigée rouvre la porte" width="900"></p>
 
@@ -37,9 +37,47 @@ Les tests le voient rarement : ils démarrent des fils neufs, pas des fils mis e
 - **`lgpact diff`** compare la pull request à sa base. Il reconstruit les deux graphes depuis le code, sans l'exécuter, et ferme la porte (code 1) sur ce qui casse les fils en pause : nœud supprimé ou renommé, clé d'état renommée ou rétrécie, réducteur changé, effet de bord déplacé avant `interrupt()`. Seuls les constats **nouveaux** ferment la porte : la dette existante est signalée, pas bloquante.
 - **`lgpact migrate`** écrit la correction additive : garder l'ancien nom du nœud comme alias pour les fils en pause, avec une dérogation datée pour le retirer quand ils sont terminés. La troisième ligne de la sortie ci-dessus, c'est cette correction.
 - **`lgpact check`** audite tout un projet : rejeu, données personnelles dans les points de reprise et les traces, hygiène du graphe, versions vulnérables de `langchain*`/`langgraph*`. 30 règles déterministes à code stable (`LGA201`).
-- **Le contrat de l'agent** (`[contrat]` dans `lgpact.toml`) déclare les effets de bord que l'agent peut produire, ceux qui exigent une validation humaine ou une clé d'idempotence, les clés d'état qui portent des données personnelles et leur durée de conservation. lgpact confronte le code au contrat, et six skills pour agents de code l'écrivent et le tiennent à jour.
+- **Le contrat de l'agent** (`[contrat]` dans `lgpact.toml`) déclare les effets de bord que l'agent peut produire, ceux qui exigent une validation humaine ou une clé d'idempotence, les clés d'état qui portent des données personnelles et leur durée de conservation. lgpact confronte le code au contrat, et six skills pour agents de code l'écrivent et le tiennent à jour, à commencer par [la construction d'un nouvel agent](#construire-un-agent).
 
 <p align="center"><img src="docs/img/contrat.fr.svg" alt="Le contrat de l'agent au centre : construire, adopter et changer l'écrivent ; mesurer, la porte de CI et expliquer le lisent ou le font respecter" width="860"></p>
+
+## Construire un agent
+
+lgpact aide aussi à **démarrer** un agent LangGraph, pour qu'il naisse avec les garanties que la porte vérifie au lieu d'être corrigé après coup. C'est le rôle de **`lgpact-create`**, une skill pour agents de code (Claude Code, Pi, ou tout agent qui lit le format `SKILL.md`). Il n'y a pas de commande `lgpact create` : l'agent de code fait le travail, lgpact vérifie le résultat.
+
+**Installer les skills** (copiées dans `~/.claude/skills/` et `~/.pi/agent/skills/`) :
+
+```bash
+git clone https://github.com/andrami-pro/lgpact && cd lgpact && make install-skills
+```
+
+**Puis demander à l'agent de code**, avec vos mots ou par `/lgpact-create` dans Claude Code :
+
+```text
+Construis-moi un agent LangGraph qui valide les notes de frais, avec un manager dans la boucle.
+```
+
+**Ce qui se passe, dans l'ordre.** Aucune ligne de code n'est écrite avant que vous ayez accepté le contrat.
+
+| Étape | Ce que fait la skill |
+|---|---|
+| 1. Interrogatoire en quatre tours | **Métier** : qui utilise l'agent, quelles actions touchent le monde extérieur et ce qui se passe si l'une part deux fois, quelles données personnelles le traversent. **Contrôle** : qui approuve chaque action, que faire d'un refus, combien de temps un fil peut rester en pause. **Forme** : workflow ou boucle d'outils, checkpointer et rétention, modèle. **Preuve** : quelles évaluations le contrat exige. Chaque question arrive avec une réponse recommandée, qu'un « oui » accepte. |
+| 2. Vérifier l'API | Lit la documentation LangChain actuelle et les paquets installés avant d'écrire, sur les points où la mémoire d'un modèle est souvent périmée (reprise, rétention des points de reprise, masquage des traces). |
+| 3. Écrire le contrat | `[contrat]` dans `lgpact.toml` : effets de bord, validations, idempotence, données personnelles, rétention. Les décisions sans champ dans le contrat vont dans une section « Décisions » du README du projet. |
+| 4. Écrire le squelette | Un nœud par responsabilité ; chaque action validée s'exécute dans son propre nœud, **après** l'`interrupt()` ; clés d'idempotence ; purge testée si le checkpointer n'a pas de TTL ; `lgpact diff` en CI. |
+| 5. Prouver | Tests du vrai chemin du graphe avec un modèle factice (rien ne s'exécute avant la validation, une action validée s'exécute une fois après la reprise), vérification qu'aucune donnée personnelle n'arrive dans les traces LangSmith, `lgpact check` ouvert sans dérogation, et une casse volontaire (effet déplacé avant `interrupt()`) qui doit fermer la porte. |
+
+La skill répond dans votre langue. Les évaluations avec un vrai modèle sont une étape à part (`lgpact-eval`, tâches [Harbor](https://github.com/harbor-framework/harbor)) qui demande une clé de modèle et Docker ; la skill le dit quand elles n'ont pas été lancées.
+
+**Ensuite, le même contrat garde chaque changement.** Construire et garder, c'est le même outil :
+
+```text
+lgpact-create   interrogatoire → contrat → squelette → tests, porte ouverte
+lgpact-change   le contrat d'abord → le code → lgpact diff → lgpact migrate tant que des fils sont en pause
+CI              lgpact diff à chaque pull request : un nouveau constat bloquant ferme la porte
+```
+
+Un agent existe déjà ? `lgpact-adopt` lit le code, propose le contrat, et l'équipe le confirme ligne par ligne.
 
 ## Trouvé dans le cours officiel de LangChain
 
@@ -201,6 +239,6 @@ make gate     # ruff, pytest, et lgpact sur son propre scénario de démo
 
 `demo/scenario_migration/generer.sh` reconstruit le dépôt de l'animation : la branche `cassante` renomme un nœud et ferme la porte, la branche `additive` fait le même changement avec la migration et la garde ouverte. L'animation et les captures sont générées depuis la vraie sortie par `docs/img/animer.py` et `docs/img/captures.py`.
 
-Décisions : [ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md) règles déterministes, aucun modèle dans la porte · [ADR 0002](docs/adr/0002-auditer-et-garder-pas-creer.md) auditer et garder · [ADR 0003](docs/adr/0003-lecture-statique-par-defaut.md) lecture statique par défaut.
+Décisions : [ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md) règles déterministes, aucun modèle dans la porte · [ADR 0004](docs/adr/0004-creer-adopter-garder-sous-contrat.md) créer sous contrat et garder, sans générateur de code dans la CLI · [ADR 0003](docs/adr/0003-lecture-statique-par-defaut.md) lecture statique par défaut.
 
 Licence : MIT.
