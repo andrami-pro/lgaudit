@@ -139,9 +139,9 @@ Removing an edge that led to a node containing an interrupt changes the route of
 
 On resume, the node restarts from the top: this side effect will run again.
 
-When a human answers `interrupt()`, LangGraph re-runs the node from its first line. Everything placed before the interrupt is replayed: a payment, a message, a write or a billed request happens twice (reproduced double payment, langgraph issue #9185; long tool calls replayed, #7417).
+When a human answers `interrupt()`, LangGraph re-runs the node from its first line. Everything placed before the interrupt is replayed: a payment, a message, a write or a billed request happens twice (reproduced double payment, langgraph issue #9185; long tool calls replayed, #7417). A LangGraph `@task` function is not replayed: its result is saved and read back on resume (checked with LangGraph 1.3.3), unless the interrupt is inside the task itself or `.func` is called directly. A call whose name suggests an effect is not reported when the whole function body was read and only computes a value.
 
-**Fix**: Move the side effect after `interrupt()`, or into a separate node placed after the approval node, or make it idempotent with a key stored in the state.
+**Fix**: Move the side effect after `interrupt()`, or into a separate node placed after the approval node, or put it in a `@task` function (`from langgraph.func import task`), or make it idempotent with a key stored in the state.
 
 **For the product owner and the DPO**: A real action (payment, message, billed request) can run twice when a human approves.
 
@@ -151,7 +151,7 @@ When a human answers `interrupt()`, LangGraph re-runs the node from its first li
 
 `interrupt()` or `interrupt_before/after` cannot work without a checkpointer.
 
-To pause a thread, LangGraph must save its state. Without a `checkpointer` at `compile`, the interrupt raises an error at run time, or the human approval can never resume. Subgraphs inherit the parent's checkpointer, and LangGraph Platform provides one: these cases are not reported.
+To pause a thread, LangGraph must save its state. Without a `checkpointer` at `compile`, the interrupt raises an error at run time, or the human approval can never resume. Subgraphs inherit the parent's checkpointer, and LangGraph Platform provides one: these cases are not reported. A checkpointer set after `compile()` (`agent.checkpointer = saver`) or passed through `compile(**options)` counts too: when lgpact cannot identify it, it says so with LGA003.
 
 **Fix**: Pass a checkpointer to `compile(checkpointer=...)` (PostgresSaver in production, InMemorySaver in tests).
 

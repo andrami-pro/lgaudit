@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
@@ -68,6 +69,8 @@ class Module:
         return ast.get_source_segment(self.source, noeud) or ""
 
 
+# Jamais un module du projet, même quand un fichier du projet porte le même dernier nom.
+PAQUETS_EXTERNES = re.compile(r"(langgraph|langchain|langsmith|pydantic|typing)\w*(\.|$)")
 VARIABLE_DE_BOUCLE = object()  # une variable de boucle dont les valeurs n'ont pas pu être lues
 
 
@@ -168,6 +171,7 @@ class Index:
         self.contrat = contrat  # les effets déclarés par l'équipe, s'il y en a
         self.par_nom = {m.nom: m for m in modules}
         self._appels: dict[str, list[tuple[Portee, ast.Call]]] = {}
+        self.taches_lues: set[tuple[str, int]] = set()  # `@task` appelées par un nœud lu
         self._modules_de: dict[str, Module | None] = {}
         self._outils: list | None = None  # les outils du projet, lus une fois (lgpact.outils)
 
@@ -209,6 +213,21 @@ class Index:
         if original in cible.imports and original not in cible.fonctions and original not in cible.classes:
             return self.importe(cible, original, vus | {(module.chemin, nom)})
         return cible, original
+
+    def atteints(self, module: Module) -> set[str]:
+        """Les fichiers du projet que ce module importe, directement ou non, lui compris."""
+        vus, file = {module.chemin}, [module]
+        while file:
+            courant = file.pop()
+            noms = set(courant.modules_importes.values())
+            for source, original in courant.imports.values():
+                noms |= {source, f"{source}.{original}" if source else original}
+            for nom in noms - {""}:
+                suivant = None if PAQUETS_EXTERNES.match(nom) else self.module_de(nom)
+                if suivant is not None and suivant.chemin not in vus:
+                    vus.add(suivant.chemin)
+                    file.append(suivant)
+        return vus
 
     def fonction(self, module: Module, nom: str) -> tuple[Module, ast.AST] | None:
         if nom in module.fonctions:
@@ -432,6 +451,7 @@ def _extraire_portee(portee: Portee, index: Index) -> list[Graphe]:
                 appliquer(constructeur, methode, appel, env)
                 if methode == "compile" and cible:
                     compiles[cible] = constructeur
+                    constructeur.graphe.compile_nom = cible
         if est_stategraph(racine) and cible and not appels:
             constructeurs[cible] = constructeur
 
@@ -996,12 +1016,81 @@ def classer_checkpointer(expr: ast.AST | None, portee: Portee, profondeur: int =
     return Checkpointer("inconnu", t, ligne)
 
 
+def cle_depliee(expr: ast.AST, cle: str, portee: Portee) -> ast.AST | None:
+    """La valeur de `cle` dans `**options`, quand `options` est un dictionnaire écrit sur place."""
+    if isinstance(expr, ast.Name):
+        expr = portee.chercher_valeur(expr.id) or expr
+    if isinstance(expr, ast.Dict):
+        for k, v in zip(expr.keys, expr.values, strict=True):
+            if isinstance(k, ast.Constant) and k.value == cle:
+                return v
+    return None
+
+
+CHAMPS_SANS_GRAPHE = {"state", "config", "settings", "context", "ctx"}  # `app.state.checkpointer = …`
+
+
+def checkpointers_affectes(graphes: list[Graphe], index: Index) -> None:
+    """`agent.checkpointer = saver` après `compile()` : le graphe a un checkpointer, posé ailleurs.
+
+    Quand l'affectation nomme le graphe, sa valeur est classée. Sinon (`agent` sort d'un registre), elle
+    vaut pour les graphes que ce module importe, directement ou non, et le checkpointer est « inconnu » :
+    LGA003 le dit, LGA202 ne ferme pas la porte sur une absence qui n'est pas établie.
+    """
+    concernes = [g for g in graphes if g.compile and g.checkpointer.genre == "absent"]
+    if not concernes:
+        return
+    noms = {(g.fichier, g.compile_nom) for g in graphes if g.compile_nom}
+    for module in index.modules:
+        if est_test(module.chemin) or ".checkpointer" not in module.source:
+            continue
+        for portee in portees(module):
+            for cible, valeurs in portee.affectations().items():
+                recepteur, _, champ = cible.rpartition(".")
+                valeur = valeurs[-1]
+                if champ != "checkpointer" or recepteur in {"", "self", "cls"}:
+                    continue
+                if recepteur.split(".")[-1] in CHAMPS_SANS_GRAPHE or (
+                    isinstance(valeur, ast.Constant) and not valeur.value
+                ):
+                    continue
+                vise = (module.chemin, recepteur)
+                if recepteur in module.imports:
+                    origine = index.importe(module, recepteur)
+                    vise = (origine[0].chemin, origine[1]) if origine else vise
+                atteints = index.atteints(module) if vise not in noms else set()
+                ou = f"{module.chemin}:{valeur.lineno}"  # type: ignore[attr-defined]
+                for g in concernes:
+                    if vise == (g.fichier, g.compile_nom):
+                        lu = classer_checkpointer(valeur, portee)
+                    elif g.fichier in atteints and g.checkpointer.genre == "absent":
+                        lu = Checkpointer("inconnu", texte(valeur))
+                    else:
+                        continue
+                    g.checkpointer = Checkpointer(
+                        lu.genre,
+                        tr(
+                            f"{lu.texte}, affecté après compile(), {ou}",
+                            f"{lu.texte}, set after compile(), {ou}",
+                        ),
+                        g.compile_ligne,
+                    )
+
+
 def compiler(g: Graphe, appel: ast.Call, connues: dict, portee: Portee) -> None:
     g.compile = True
     g.compile_ligne = appel.lineno
     kws = {kw.arg: kw.value for kw in appel.keywords}
     expr = kws.get("checkpointer", appel.args[0] if appel.args else None)
-    g.checkpointer = classer_checkpointer(expr, portee)
+    deplie = next((kw.value for kw in appel.keywords if kw.arg is None), None)
+    if expr is None and deplie is not None:
+        expr = cle_depliee(deplie, "checkpointer", portee)
+    if (expr is None and deplie is not None) or isinstance(expr, ast.Starred):
+        # `compile(**options)` : le checkpointer y est peut-être ; LGA003 dit qu'on ne le sait pas.
+        contenu = texte(deplie if deplie is not None else expr)
+        g.checkpointer = Checkpointer("inconnu", f"**{contenu}" if deplie is not None else contenu)
+    else:
+        g.checkpointer = classer_checkpointer(expr, portee)
     if not g.checkpointer.ligne:
         g.checkpointer.ligne = appel.lineno
     for nom, liste in (("interrupt_before", g.interrupt_before), ("interrupt_after", g.interrupt_after)):
@@ -1347,6 +1436,8 @@ def charge_interruption(
 def analyser_fonction(
     definition: ast.AST, module: Module, portee: Portee, index: Index, nom: str, profondeur: int = 0
 ) -> Fonction:
+    from lgpact import purete
+
     fn = Fonction(
         nom=getattr(definition, "name", nom), fichier=module.chemin, ligne=getattr(definition, "lineno", 0)
     )
@@ -1382,6 +1473,7 @@ def analyser_fonction(
     controles = [controle_idempotence(definition)]
     positions_interrupt: list[ast.AST] = []
     effets: list[tuple[EffetDeBord, ast.AST]] = []
+    rejoues: set[int] = set()
     for instr in corps:
         for appel in appels_dans(instr):
             t = texte(appel.func)
@@ -1398,6 +1490,23 @@ def analyser_fonction(
             declare = index.contrat.effet(t) if index.contrat else None
             if declare and categorie in {None, "journal"}:
                 categorie = "contrat"
+            if categorie and not declare and purete.appel_pur(appel, portee_interne):
+                continue  # `build_payment_request(…)` : le nom évoque un effet, le corps prouve le contraire
+            cible = fonction_appelee(appel, portee_interne)
+            tache = cible is not None and purete.est_tache(cible[0], cible[1])
+            if tache and (profondeur >= 2 or cible[1] is definition):
+                tache = False  # pas relue ici : sans preuve, l'effet compte comme rejoué
+            if tache:
+                index.taches_lues.add((cible[0].chemin, cible[1].lineno))
+                # Une tâche qui interrompt elle-même n'est pas terminée : la reprise la réexécute.
+                tache = not analyser_fonction(
+                    cible[1],
+                    cible[0],
+                    cible[2] or Portee(cible[0], "<module>", cible[0].arbre.body),
+                    index,
+                    cible[1].name,
+                    profondeur + 1,
+                ).interruptions
             if categorie:
                 cle, cle_texte = cle_idempotence(appel, portee_interne)
                 effets.append(
@@ -1411,6 +1520,7 @@ def analyser_fonction(
                             declare=declare.appel if declare else "",
                             cle=cle,
                             cle_texte=cle_texte,
+                            tache=tache,
                         ),
                         appel,
                     )
@@ -1444,10 +1554,13 @@ def analyser_fonction(
                                     declare=e.declare,
                                     cle=e.cle,
                                     cle_texte=e.cle_texte,
+                                    tache=e.tache or tache,
                                 ),
                                 appel,
                             )
                         )
+                        if e in sous.effets:  # l'effet et l'interruption sont tous deux dans cette fonction
+                            rejoues.add(id(effets[-1][0]))
                     if sous.interruptions:
                         fn.interruptions.append(appel.lineno)
                         positions_interrupt.append(appel)
@@ -1460,7 +1573,9 @@ def analyser_fonction(
     parents = carte_parents(definition) if isinstance(definition, FONCTIONS) and effets else {}
     if positions_interrupt and parents:
         for effet, appel in effets:
-            if any(precede(appel, i, parents) for i in positions_interrupt):
+            if id(effet) in rejoues or (
+                not effet.tache and any(precede(appel, i, parents) for i in positions_interrupt)
+            ):
                 fn.effets.append(effet)
     if profondeur == 0 and parents:
         from lgpact import outils

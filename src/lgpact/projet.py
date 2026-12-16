@@ -11,6 +11,7 @@ import re
 import sys
 from pathlib import Path
 
+from lgpact import extraction
 from lgpact import heuristiques as h
 from lgpact.config import Configuration
 from lgpact.extraction import (
@@ -18,6 +19,7 @@ from lgpact.extraction import (
     Index,
     Portee,
     analyser_fonction,
+    checkpointers_affectes,
     est_test,
     extraire_graphes,
     indexer,
@@ -216,12 +218,14 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
         nom = nom_module(fichier.chemin)
         fichier.critique = fichier.critique or any(nom == i or nom.endswith(f".{i}") for i in importes)
     index = Index(modules, config.contrat)
+    extraction.INDEX_COURANT = index
     for module in modules:
         if est_test(module.chemin):
             continue
         if "StateGraph" not in module.source:
             continue
         projet.graphes.extend(extraire_graphes(module, index))
+    checkpointers_affectes(projet.graphes, index)
     suite = config.contrat.evaluation.suite.removeprefix("./").rstrip("/") if config.contrat else ""
     projet.environnements_evaluation = {
         m.chemin for m in modules if est_environnement_evaluation(m.chemin, suite)
@@ -513,6 +517,8 @@ def _non_modelises(module, projet: Projet) -> None:
             for decorateur in noeud.decorator_list:
                 cible = decorateur.func if isinstance(decorateur, ast.Call) else decorateur
                 nom = texte(cible)
+                if (module.chemin, noeud.lineno) in extraction.INDEX_COURANT.taches_lues:
+                    continue  # `@task` appelée par un nœud : ses effets ont été lus avec lui
                 if nom.split(".")[-1] in DECORATEURS_FONCTIONNELS and _importe_de_agents(module, nom):
                     fonctionnels.append((noeud.lineno, f"`@{nom.split('.')[-1]}` {noeud.name}"))
         elif isinstance(noeud, ast.Call):
