@@ -1,7 +1,7 @@
 """Heuristiques de nommage : effets de bord, données personnelles, journaux bruts.
 
 Tout est fondé sur les noms écrits dans le code, découpés en mots (`ecrire_audit` → ecrire, audit ;
-`sendEmail` → send, email). Les listes sont en français et en anglais, et extensibles par la
+`sendEmail` → send, email). Les listes sont en français, en anglais et en espagnol, et extensibles par la
 configuration pour les clés sensibles.
 """
 
@@ -59,6 +59,10 @@ PAIEMENT = {
     "debit",
     "debiter",
     "payout",
+    "pagar",
+    "cobrar",
+    "reembolsar",
+    "transferir",
 }
 # Des verbes seulement : « parse_email » ou « format_email_markdown » n'envoient rien.
 ENVOI = {
@@ -77,6 +81,11 @@ ENVOI = {
     "broadcast",
     "diffuser",
     "relancer",
+    "enviar",
+    "reenviar",
+    "notificar",
+    "publicar",
+    "difundir",
 }
 REQUETE_METHODES = {
     "execute",
@@ -113,6 +122,7 @@ RECEPTEURS_SQL = {
     "conn",
     "connection",
     "connexion",
+    "conexion",
 }
 # `engine.connect().execute(sql)`, `conn.cursor().execute(sql)` : une connexion ouverte en ligne.
 CONNEXIONS = {"cursor", "connect", "connection", "session", "begin", "curseur", "connexion"}
@@ -140,6 +150,12 @@ ECRITURE = {
     "create",
     "creer",
     "drop",
+    "escribir",
+    "guardar",
+    "insertar",
+    "eliminar",
+    "borrar",
+    "crear",
 }
 ECRITURE_METHODES = {
     "write",
@@ -173,7 +189,18 @@ ECRITURE_METHODES = {
     "update_many",
 }
 HTTP_METHODES = {"post", "put", "patch", "delete", "apost", "aput", "apatch", "adelete"}
-HTTP_RECEPTEURS = {"requests", "httpx", "session", "http", "client", "api", "aiohttp", "urllib"}
+HTTP_RECEPTEURS = {
+    "requests",
+    "httpx",
+    "session",
+    "http",
+    "client",
+    "api",
+    "aiohttp",
+    "urllib",
+    "sesion",
+    "cliente",
+}
 JOURNAL = {"log", "logger", "logging", "audit", "journal", "journaliser", "trace", "tracer", "span", "metric"}
 OUTIL_METHODES = {"invoke", "ainvoke", "run", "arun"}
 
@@ -195,7 +222,8 @@ def classer_appel(texte: str) -> str | None:
     mots_recepteur = set(mots(recepteur))
     tous = set(mots_methode) | mots_recepteur
 
-    if methode in {"dry_run", "get", "items", "keys", "values", "copy", "format", "join", "split"}:
+    # `charge(m).result()` attend une tâche : l'effet est l'appel à `charge`, vu pour lui-même.
+    if methode in {"dry_run", "get", "items", "keys", "values", "copy", "format", "join", "split", "result"}:
         return None
     journal = methode in {"debug", "info", "warning", "warn", "error", "exception", "critical", "log"} or set(
         mots_methode
@@ -249,6 +277,8 @@ def classer_appel(texte: str) -> str | None:
                 "store",
                 "db",
                 "session",
+                "sesion",
+                "conexion",
                 "conn",
                 "connection",
                 "cursor",
@@ -308,6 +338,14 @@ def classer_appel(texte: str) -> str | None:
             "sql",
             "event",
             "evenement",
+            "fichero",
+            "archivo",
+            "fila",
+            "registro",
+            "pedido",
+            "usuario",
+            "documento",
+            "evento",
         }
     ):
         return "ecriture"

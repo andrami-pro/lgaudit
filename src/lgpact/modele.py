@@ -51,6 +51,7 @@ class EffetDeBord:
     cle: str = ""  # clé d'idempotence passée à l'appel : « passee », « nulle » (None ou vide) ou ""
     cle_texte: str = ""  # comment la clé est écrite dans l'appel
     tache: bool = False  # dans un `@task` de LangGraph : la reprise du nœud ne le rejoue pas
+    cle_stable: bool = False  # le service reconnaît la clé passée : rejoué, l'appel ne refait rien
     execution: ExecutionOutil | None = None  # `tool.invoke(...)` : les outils que cet appel peut exécuter
 
     @property

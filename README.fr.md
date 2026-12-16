@@ -214,7 +214,7 @@ lgpact:
 
 ```yaml
 - repo: https://github.com/andrami-pro/lgpact
-  rev: v0.2.2
+  rev: v0.2.3
   hooks:
     - id: lgpact
 ```
@@ -226,7 +226,7 @@ lgpact:
 lgpact sert surtout aux équipes qui font tourner des agents `StateGraph` avec `interrupt()` et un checkpointer persistant, quand les fils de validation durent plus longtemps qu'un déploiement. Ce qu'il ne fait pas :
 
 - **Il ne voit pas à l'intérieur** de `create_agent` / `create_react_agent` (ni de leur middleware), ni de l'API fonctionnelle (`@entrypoint`, `@task`). Il le dit avec LGA003 au lieu de donner un faux vert.
-- **Les effets de bord sont reconnus à leur nom** (HTTP, e-mail, requêtes, paiements, écritures, en français et en anglais). Un appel inconnu lui échappe ; le contrat permet de le déclarer.
+- **Les effets de bord sont reconnus à leur nom** (HTTP, e-mail, requêtes, paiements, écritures, en français, en anglais et en espagnol), ou à la bibliothèque dont ils viennent (clients HTTP, bases SQL, Stripe, Twilio, Slack, AWS, GitHub, Jira, Notion). Un appel inconnu lui échappe ; le contrat permet de le déclarer.
 - **Un premier `check` sur un projet est bavard** : comptez quelques dizaines d'avertissements, surtout des rappels. En CI, utilisez `diff` : seuls les constats nouveaux ferment la porte.
 - Analyse statique : un graphe assemblé à partir de données d'exécution peut être incomplet. Aucun défaut n'est deviné à partir de ce qui n'est pas résolu : LGA003 le signale, et ferme la porte quand un fichier de l'agent n'a pas pu être lu ou quand `diff` ne retrouve plus les nœuds de la base. `--import` (sur demande, exécute votre code) comble les trous.
 

@@ -1436,7 +1436,7 @@ def charge_interruption(
 def analyser_fonction(
     definition: ast.AST, module: Module, portee: Portee, index: Index, nom: str, profondeur: int = 0
 ) -> Fonction:
-    from lgpact import purete
+    from lgpact import origine, purete
 
     fn = Fonction(
         nom=getattr(definition, "name", nom), fichier=module.chemin, ligne=getattr(definition, "lineno", 0)
@@ -1485,13 +1485,33 @@ def analyser_fonction(
             if t.split(".")[-1] == "Command":
                 lire_command(fn, appel, connues, litteral is not None)
                 continue
-            categorie = h.classer_appel(t)
+            categorie = (
+                h.classer_appel(t)
+                or origine.classer_par_origine(appel, portee_interne)
+                or origine.outil_importe(appel, portee_interne, index)
+            )
             # Un appel déclaré au contrat est un effet de bord, quel que soit son nom.
             declare = index.contrat.effet(t) if index.contrat else None
             if declare and categorie in {None, "journal"}:
                 categorie = "contrat"
             if categorie and not declare and purete.appel_pur(appel, portee_interne):
                 continue  # `build_payment_request(…)` : le nom évoque un effet, le corps prouve le contraire
+            outil = origine.outil_nomme(appel, portee_interne, index) if profondeur < 2 else None
+            corps_outil = None
+            if outil and isinstance(outil.definition, FONCTIONS) and outil.definition is not definition:
+                # `creer_ticket.invoke(args)` : c'est le corps de l'outil qui dit s'il a un effet.
+                portee_outil = Portee(outil.module, "<module>", outil.module.arbre.body)
+                corps_outil = analyser_fonction(
+                    outil.definition, outil.module, portee_outil, index, outil.nom, profondeur + 1
+                )
+                if corps_outil.interruptions:
+                    fn.interruptions.append(appel.lineno)
+                    positions_interrupt.append(appel)
+            if outil and not categorie:
+                au_contrat = index.contrat and any(e.outil == outil.nom for e in index.contrat.outils)
+                effets_lus = corps_outil and any(e.sensible for e in corps_outil.effets_tous)
+                if au_contrat or effets_lus or h.classer_appel(outil.variable) not in {None, "journal"}:
+                    categorie = "outil"
             cible = fonction_appelee(appel, portee_interne)
             tache = cible is not None and purete.est_tache(cible[0], cible[1])
             if tache and (profondeur >= 2 or cible[1] is definition):
@@ -1521,6 +1541,7 @@ def analyser_fonction(
                             cle=cle,
                             cle_texte=cle_texte,
                             tache=tache,
+                            cle_stable=origine.cle_stable(appel, portee_interne),
                         ),
                         appel,
                     )
@@ -1555,6 +1576,7 @@ def analyser_fonction(
                                     cle=e.cle,
                                     cle_texte=e.cle_texte,
                                     tache=e.tache or tache,
+                                    cle_stable=e.cle_stable,
                                 ),
                                 appel,
                             )
@@ -1574,7 +1596,9 @@ def analyser_fonction(
     if positions_interrupt and parents:
         for effet, appel in effets:
             if id(effet) in rejoues or (
-                not effet.tache and any(precede(appel, i, parents) for i in positions_interrupt)
+                not effet.tache
+                and not effet.cle_stable
+                and any(precede(appel, i, parents) for i in positions_interrupt)
             ):
                 fn.effets.append(effet)
     if profondeur == 0 and parents:

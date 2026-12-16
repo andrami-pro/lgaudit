@@ -216,7 +216,12 @@ REGLES: list[Regle] = [
         "longs rejoués, #7417). Une fonction `@task` de LangGraph n'est pas rejouée : son résultat est "
         "enregistré, et la reprise le relit (vérifié avec LangGraph 1.3.3), sauf si l'interruption est dans la "
         "tâche elle-même ou si `.func` est appelée directement. Un appel dont le nom évoque un effet n'est pas "
-        "signalé quand tout le corps de la fonction a été lu et ne fait que calculer.",
+        "signalé quand tout le corps de la fonction a été lu et ne fait que calculer. Un nom trop courant "
+        "(`create`, `post`, `commit`) compte quand le récepteur vient d'un client HTTP, d'une base SQL ou d'un "
+        "service connu (Stripe, Twilio, Slack, AWS, GitHub, Jira, Notion). Un outil qui interrompt lui-même est "
+        "vérifié aussi : `ToolNode` le relance depuis le début. Un appel à Stripe avec une `idempotency_key` que "
+        "la reprise recalcule à l'identique n'est pas signalé ; Stripe peut oublier une clé "
+        "vieille de 24 heures : au-delà, l'appel rejoué peut refaire le paiement.",
         "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, "
         "ou le mettre dans une fonction `@task` (`from langgraph.func import task`), ou le rendre idempotent "
         "avec une clé enregistrée dans l'état.",
