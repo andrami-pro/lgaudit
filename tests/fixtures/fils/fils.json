@@ -1,0 +1,34 @@
+{
+  "client-en-pause": [
+    "valider"
+  ],
+  "client-termine": [],
+  "client-rouvert": [
+    "valider"
+  ],
+  "client-arret-avant": [
+    "envoyer"
+  ],
+  "client-arret-apres": [
+    "valider"
+  ],
+  "client-en-panne": [
+    "valider"
+  ],
+  "client-repris-apres-renommage": [
+    "valider"
+  ],
+  "client-jonction": [
+    "reunir"
+  ],
+  "client-voisin-fini": [
+    "lire"
+  ],
+  "client-envois": [
+    "traiter"
+  ],
+  "client-sous-graphe": [
+    "commander"
+  ],
+  "client-sous-graphe-termine": []
+}

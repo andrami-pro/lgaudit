@@ -495,4 +495,4 @@ def marquer_origines(
             c.details["aggrave"] = True
 
 
-__all__ = ["END", "ErreurGit", "comparer", "marquer_origines", "noeuds_renommes", "revision"]
+__all__ = ["END", "ErreurGit", "apparier", "comparer", "marquer_origines", "noeuds_renommes", "revision"]

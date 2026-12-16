@@ -207,6 +207,24 @@ REGLES: list[Regle] = [
         "Une étape de validation humaine n'est peut-être plus sur le chemin de certaines demandes.",
         comparaison=True,
     ),
+    Regle(
+        "LGA106",
+        "Fils en cours sur un nœud que cette version n'a pas",
+        BLOQUANT,
+        "Le checkpointer contient en ce moment des fils qui attendent ce nœud.",
+        "Cette règle ne s'applique que si `lgpact diff --threads` reçoit la base du checkpointer. LGA101 dit "
+        "qu'un changement peut perdre des fils ; celle-ci les compte. Avec LangGraph 1.3.3, un fil repris alors "
+        "que son nœud n'existe plus se termine sans erreur et sans exécuter l'étape. Il n'est pas effacé : son "
+        "point de reprise reste dans la base, et il repart si un nœud de ce nom revient et si la réponse humaine "
+        "est donnée de nouveau. Exception : pour un nœud de sous-graphe, le graphe appelant continue sans lui et "
+        "l'étape est perdue pour de bon. La règle avertit donc aussi pour les fils qui attendent un nœud absent des deux "
+        "versions : un déploiement précédent les a déjà bloqués. Une dérogation posée sur LGA101 ne couvre pas "
+        "LGA106. Seuls des comptes par nœud sont lus, jamais le contenu des conversations (ADR 0005).",
+        "Garder l'ancien nœud jusqu'à ce que ces fils soient terminés (`lgpact migrate --base REF` écrit le "
+        "fragment), ou attendre qu'ils le soient avant de déployer.",
+        "Des demandes en cours, comptées dans la base, seront bloquées si cette version est mise en production.",
+        comparaison=True,
+    ),
     # ------------------------------------------------------------------ rejeu
     Regle(
         "LGA201",

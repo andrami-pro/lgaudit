@@ -19,6 +19,7 @@ dependencies = ["rich>=13"]
 
 [project.optional-dependencies]
 deps = ["pip-audit>=2.7"]
+postgres = ["psycopg[binary]>=3.1"]
 
 [project.urls]
 Homepage = "https://github.com/andrami-pro/lgpact"

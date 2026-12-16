@@ -55,6 +55,7 @@ Gravité par défaut entre crochets. Chaque règle : code, titre, explication co
 - LGA103 [bloquant] Type d'une clé rétréci, ou clé devenue obligatoire.
 - LGA104 [bloquant] Réducteur ajouté, retiré ou changé sur une clé existante.
 - LGA105 [avertissement] Arête retirée vers un nœud qui contient une interruption.
+- LGA106 [bloquant] Fils en cours, comptés dans le checkpointer (`--threads`), sur un nœud que la version comparée n'a pas. Avertissement quand la base de comparaison ne l'a pas non plus.
 
 **Rejeu**
 - LGA201 [bloquant] Effet de bord placé avant `interrupt()` dans le même nœud.

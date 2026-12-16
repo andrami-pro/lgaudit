@@ -8,11 +8,12 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from lgpact import __version__
 from lgpact.catalogue import AVERTISSEMENT, BLOQUANT, PAR_CODE, REGLES
 from lgpact.catalogue import familles as familles_actives
+from lgpact.fils import BilanFils, phrase_bilan, sort_texte
 from lgpact.langue import t
 from lgpact.modele import END, START, Graphe, Projet
 from lgpact.regles import Constat, porte_fermee
@@ -38,6 +39,7 @@ class Resultat:
     # Ce qui ferme la porte d'une comparaison : « nouveaux » (les bloquants que le changement
     # introduit) ou « tous ». Un audit (`check`) ferme toujours pour tous.
     porte: str = "tous"
+    fils: BilanFils | None = None  # `lgpact diff --threads` : les fils en cours, comptés par nœud
 
     @property
     def sur_nouveaux(self) -> bool:
@@ -153,6 +155,19 @@ def genre_checkpointer(genre: str) -> str:
     return t(genre, CHECKPOINTERS_EN.get(genre, genre))
 
 
+COLONNES_FILS = (
+    (("Nœud attendu", "Waiting on node"), "left"),
+    (("Graphe", "Graph"), "left"),
+    (("Fils", "Threads"), "right"),
+    (("Réponse humaine attendue", "Awaiting a human"), "right"),
+    (("Dans cette version", "In this version"), "left"),
+)
+
+
+def lignes_fils(b: BilanFils) -> list[list[str]]:
+    return [[x.noeud, x.graphe or "–", str(x.fils), str(x.humains), sort_texte(x.sort)] for x in b.lignes]
+
+
 # =========================================================================== terminal
 
 
@@ -196,6 +211,16 @@ def terminal(r: Resultat) -> str:
             table.add_row(
                 famille, str(compte[BLOQUANT]), str(compte[AVERTISSEMENT]), str(compte["derogation"])
             )
+    if r.fils is not None:
+        console.print(f"{phrase_bilan(r.fils)}\n")
+        if r.fils.lignes:
+            fils = Table(title=None, show_edge=False, pad_edge=False)
+            for titre, justification in COLONNES_FILS:
+                fils.add_column(t(*titre), justify=justification)
+            for ligne in lignes_fils(r.fils):
+                fils.add_row(*map(escape, ligne))
+            console.print(fils)
+            console.print()
     if r.constats:
         if comparaison:
             console.print(
@@ -383,6 +408,16 @@ def markdown(r: Resultat) -> str:
         ),
         "",
     ]
+
+    if r.fils is not None:
+        sortie += [t("## Fils en cours", "## Running threads"), "", f"{phrase_bilan(r.fils)}.", ""]
+        if r.fils.lignes:
+            sortie += [
+                "| " + " | ".join(t(*titre) for titre, _ in COLONNES_FILS) + " |",
+                "|---|---|---:|---:|---|",
+                *(f"| `{noeud}` | " + " | ".join(reste) + " |" for noeud, *reste in lignes_fils(r.fils)),
+                "",
+            ]
 
     # ------------------------------------------------------------ équipe technique
     sortie += [t("## Pour l'équipe technique", "## For the engineering team"), ""]
@@ -786,6 +821,8 @@ def json_(r: Resultat) -> str:
         "constats": [constat_json(c) for c in r.constats],
         "graphes": [graphe_json(g) for g in r.projet.graphes],
         "limites": r.limites,
+        # `lgpact diff --threads` ; null sans cette option. Des comptes, jamais un identifiant de fil.
+        "fils": asdict(r.fils) if r.fils is not None else None,
     }
     return json.dumps(donnees, ensure_ascii=False, indent=2)
 

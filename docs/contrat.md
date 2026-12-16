@@ -131,12 +131,31 @@ lgpact diff --base REF [--head REF] [CHEMIN] [--gate new|all]
 
 Un projet qui vient d'adopter un contrat porte souvent une dette : des constats bloquants qui existaient avant. `lgpact check` les montre tous et ferme la porte tant qu'il en reste. `lgpact diff` sert à relire un changement : il audite la révision de référence et la révision comparée avec les mêmes règles et la même configuration (celle de la révision comparée), et marque chaque constat :
 
-- **nouveau** : il n'existe pas dans la référence, ou il n'y bloquait pas (avertissement devenu bloquant, dérogation qui ne le couvre plus). Les constats de compatibilité (LGA101 à LGA105) sont nouveaux par définition ;
+- **nouveau** : il n'existe pas dans la référence, ou il n'y bloquait pas (avertissement devenu bloquant, dérogation qui ne le couvre plus). Les constats de compatibilité (LGA101 à LGA106) sont nouveaux par définition ;
 - **hérité** : il existe déjà dans la référence, au même endroit. Deux constats sont le même quand ils ont la même règle, le même fichier, le même nœud (un nœud renommé, ou gardé sous son ancien nom, reste le même), la même clé et le même appel. Le numéro de ligne ne compte pas : déplacer du code ne crée pas de constat nouveau.
 
 Par défaut, la porte de `diff` ne se ferme que pour un constat bloquant **nouveau**. Les constats hérités sont montrés à part, résumés par règle avec leur nombre, et la dernière ligne dit combien sont nouveaux et combien hérités. `--gate all` ferme la porte pour tout constat bloquant, hérité ou non. Le champ existe dans tous les formats : `"origine": "nouveau" | "herite"` et `"porte_sur"` en JSON, `baselineState` (`new`, `unchanged`) en SARIF, une section « Hérités de … » en Markdown et dans le terminal.
 
 La configuration de la révision comparée s'applique aux deux côtés. Durcir le contrat sans toucher au code (déclarer `traces_masquees = true`, par exemple) ne crée donc aucun constat nouveau : les constats que ce durcissement rend bloquants existaient déjà dans le code de référence, `diff` les dit hérités, et c'est `lgpact check` qui ferme la porte.
+
+## `lgpact diff --threads` : les fils réellement en cours
+
+```bash
+lgpact diff --base REF --threads checkpoints.sqlite
+CHECKPOINT_DB=postgresql://... lgpact diff --base REF --threads env:CHECKPOINT_DB
+```
+
+`diff` dit qu'un changement peut perdre des fils ; avec la base du checkpointer, il les compte. Pour chaque nœud attendu, le rapport donne le nombre de fils, combien attendent une réponse humaine, et si la version comparée a encore ce nœud :
+
+- **LGA106 bloquant** : des fils attendent un nœud que ce changement retire ;
+- **LGA106 avertissement** : des fils attendent un nœud absent aussi de la révision de base. Un déploiement précédent les a déjà bloqués. Ils repartent si un nœud de ce nom revient et si la réponse humaine est donnée de nouveau ;
+- **LGA003** : des fils attendent un nœud qu'aucun graphe lu n'a (un autre agent dans la même base), ou n'ont pas pu être lus.
+
+Une dérogation sur LGA101 ne couvre pas LGA106 : « plus aucun fil n'attend ce nœud » se vérifie ainsi avant de retirer un ancien nœud. À l'inverse, zéro fil ne lève pas LGA101 : la base lue peut être celle d'un autre environnement.
+
+La lecture se fait en lecture seule, sur une seule photo de la base, et les rapports ne contiennent ni contenu de conversation, ni identifiant de fil, ni adresse. Utiliser un compte Postgres limité à `SELECT`, et `env:NOM` plutôt que l'adresse dans la commande, pour que le mot de passe ne reste pas dans l'historique. Postgres demande l'extra `postgres` (`lgpact[postgres]`) ; la GitHub Action l'installe. Pour lire une base SQLite en mode WAL, SQLite peut laisser à côté deux fichiers annexes, `-wal` et `-shm`.
+
+Vérifié avec LangGraph 0.3 à 1.3. Les fils écrits par LangGraph 0.2, et les états chiffrés en SQLite, sont comptés comme illisibles. Avec le checkpointer SQLite 2.x, un nœud déjà terminé pendant que son voisin attend compte lui aussi. Les nœuds des agents préfabriqués (`create_agent`) sont comptés, pas comparés.
 
 ## Dérogations : dire l'endroit
 
