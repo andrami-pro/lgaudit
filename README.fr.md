@@ -214,7 +214,7 @@ lgpact:
 
 ```yaml
 - repo: https://github.com/andrami-pro/lgpact
-  rev: v0.2.3
+  rev: v0.2.4
   hooks:
     - id: lgpact
 ```
