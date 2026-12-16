@@ -4,8 +4,8 @@
 
 <p align="center">
   <a href="https://github.com/andrami-pro/lgpact/actions/workflows/ci.yml"><img src="https://github.com/andrami-pro/lgpact/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776ab" alt="Python 3.11 à 3.13">
-  <img src="https://img.shields.io/badge/LangGraph-StateGraph-1c3c3c" alt="LangGraph StateGraph">
+  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776ab" alt="Python 3.11 à 3.14">
+  <img src="https://img.shields.io/badge/LangGraph-StateGraph%20%2B%20agents%20pr%C3%A9fabriqu%C3%A9s-1c3c3c" alt="LangGraph StateGraph et agents préfabriqués">
   <img src="https://img.shields.io/badge/hors%20ligne-aucun%20LLM%20dans%20la%20porte-2e7d32" alt="Hors ligne, aucun LLM dans la porte">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="Licence MIT"></a>
 </p>
@@ -32,11 +32,23 @@ state key 'note' removed                 answer=approved  emails_sent=2
 
 Les tests le voient rarement : ils démarrent des fils neufs, pas des fils mis en pause par la version précédente.
 
+Un troisième échec n'a besoin d'aucun déploiement :
+
+**3. Mal écrire le nom d'un outil dans la liste des validations.** Dans un agent `create_agent`, la validation est posée par nom d'outil. Si l'outil s'appelle `send_email` et que la liste dit `sendEmail`, LangChain 1.7.0 ne lève aucune erreur, l'agent ne se met jamais en pause et l'e-mail part sans validation :
+
+```text
+$ uv run --with "langchain==1.7.0" --with "langgraph==1.3.3" python demo/misspelled_approval.py
+approval on send_email   paused=yes  emails_sent=0
+approval on sendEmail    paused=NO   emails_sent=1
+```
+
+lgpact ferme la porte sur ce cas (LGA205, validation humaine posée sur un outil que l'agent n'a pas).
+
 ## Ce que fait lgpact
 
 - **`lgpact diff`** compare la pull request à sa base. Il reconstruit les deux graphes depuis le code, sans l'exécuter, et ferme la porte (code 1) sur ce qui casse les fils en pause : nœud supprimé ou renommé, clé d'état renommée ou rétrécie, réducteur changé, effet de bord déplacé avant `interrupt()`. Seuls les constats **nouveaux** ferment la porte : la dette existante est signalée, pas bloquante.
 - **`lgpact migrate`** écrit la correction additive : garder l'ancien nom du nœud comme alias pour les fils en pause, avec une dérogation datée pour le retirer quand ils sont terminés. La troisième ligne de la sortie ci-dessus, c'est cette correction.
-- **`lgpact check`** audite tout un projet : rejeu, données personnelles dans les points de reprise et les traces, hygiène du graphe, versions vulnérables de `langchain*`/`langgraph*`. 31 règles déterministes à code stable (`LGA201`).
+- **`lgpact check`** audite tout un projet, graphes `StateGraph` et agents préfabriqués (`create_agent`, `create_react_agent`, `create_deep_agent`) : rejeu, validations humaines qui ne se déclenchent jamais, données personnelles dans les points de reprise et les traces, hygiène du graphe, versions vulnérables de `langchain*`/`langgraph*`. 31 règles déterministes à code stable (`LGA201`).
 - **Le contrat de l'agent** (`[contrat]` dans `lgpact.toml`) déclare les effets de bord que l'agent peut produire, ceux qui exigent une validation humaine ou une clé d'idempotence, les clés d'état qui portent des données personnelles et leur durée de conservation. lgpact confronte le code au contrat, et six skills pour agents de code l'écrivent et le tiennent à jour, à commencer par [la construction d'un nouvel agent](#construire-un-agent).
 
 <p align="center"><img src="docs/img/contrat.fr.svg" alt="Le contrat de l'agent au centre : construire, adopter et changer l'écrivent ; mesurer, la porte de CI et expliquer le lisent ou le font respecter" width="860"></p>
@@ -92,7 +104,7 @@ uvx --from "git+https://github.com/andrami-pro/lgpact" lgpact --lang fr check ch
 uvx --from "git+https://github.com/andrami-pro/lgpact" lgpact --lang fr diff --base origin/main
 ```
 
-Python 3.11+. lgpact n'importe jamais votre projet : ni dépendances, ni secrets, ni réseau (sauf `pip-audit` pour LGA501, signalé « non vérifié » hors ligne, jamais en faux vert). La sortie est en anglais par défaut ; `--lang fr` ou `LGPACT_LANG=fr` la passe en français.
+Python 3.11+. Lancez lgpact avec un Python au moins aussi récent que celui du projet : un fichier à la syntaxe trop récente ne peut pas être lu, et LGA003 le dit. lgpact n'importe jamais votre projet : ni dépendances, ni secrets, ni réseau (sauf `pip-audit` pour LGA501, signalé « non vérifié » hors ligne, jamais en faux vert). La sortie est en anglais par défaut ; `--lang fr` ou `LGPACT_LANG=fr` la passe en français.
 
 **En CI**, sur chaque pull request :
 
@@ -114,7 +126,7 @@ L'Action compare la PR à sa branche de base, écrit le rapport Markdown dans le
 
 <p align="center"><img src="docs/img/fonctionnement.fr.svg" alt="Dépôt et révision de base, lecture statique de l'AST, modèle du graphe et contrat, 31 règles déterministes en 8 familles, porte avec code 0 ou 1, rapports" width="860"></p>
 
-Rien de votre projet n'est exécuté. lgpact analyse les fichiers Python, reconstruit chaque `StateGraph` (nœuds, arêtes, clés d'état, réducteurs, interruptions, checkpointer), lit la révision de base avec `git archive` pour `diff`, applique les règles et rend un code de sortie exploitable par la CI (0 porte ouverte, 1 porte fermée, 2 erreur d'usage, 3 arrêt sans verdict). Aucun modèle ne participe à la porte : le même code donne le même résultat ([ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md)).
+Rien de votre projet n'est exécuté. lgpact analyse les fichiers Python, reconstruit chaque `StateGraph` (nœuds, arêtes, clés d'état, réducteurs, interruptions, checkpointer), lit les outils, la validation humaine et le checkpointer des agents préfabriqués, lit la révision de base avec `git archive` pour `diff`, applique les règles et rend un code de sortie exploitable par la CI (0 porte ouverte, 1 porte fermée, 2 erreur d'usage, 3 arrêt sans verdict). Aucun modèle ne participe à la porte : le même code donne le même résultat ([ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md)).
 
 Rapports : `terminal`, `markdown` (une partie technique, une partie pour le PO et le DPO, et un diagramme Mermaid de chaque graphe avec les nœuds concernés en couleur), `json` (schéma stable) et `sarif`.
 
@@ -223,12 +235,13 @@ lgpact:
 
 ## Périmètre
 
-lgpact sert surtout aux équipes qui font tourner des agents `StateGraph` avec `interrupt()` et un checkpointer persistant, quand les fils de validation durent plus longtemps qu'un déploiement. Ce qu'il ne fait pas :
+lgpact sert surtout aux équipes qui font tourner des agents `StateGraph` avec `interrupt()` et un checkpointer persistant, quand les fils de validation durent plus longtemps qu'un déploiement. Il vérifie aussi la validation humaine des agents préfabriqués. Ce qu'il ne fait pas :
 
 - **Les agents préfabriqués sont lus en partie.** Dans `create_agent`, `create_react_agent` et `create_deep_agent`, lgpact vérifie les outils, la validation humaine (`interrupt_on`) et le checkpointer. Il ne lit pas vos propres middleware, les outils d'un serveur MCP ou d'un autre paquet, ni les données que l'agent garde, et `lgpact diff` ne compare pas ces agents.
 - **Il ne lit pas l'API fonctionnelle** (`@entrypoint`, `@task`). Dans les deux cas, LGA003 dit ce qui n'a pas été vérifié au lieu de donner un faux vert.
+- **Une double exécution lui échappe.** Quand un outil agit, puis appelle un sous-agent qui se met en pause pour validation, la reprise relance l'outil depuis le début et son action a lieu deux fois. Placez l'action après l'appel au sous-agent, ou dans un outil séparé.
 - **Les effets de bord sont reconnus à leur nom** (HTTP, e-mail, requêtes, paiements, écritures, en français, en anglais et en espagnol), ou à la bibliothèque dont ils viennent (clients HTTP, bases SQL, Stripe, Twilio, Slack, AWS, GitHub, Jira, Notion). Un appel inconnu lui échappe ; le contrat permet de le déclarer.
-- **Un premier `check` sur un projet est bavard** : comptez quelques dizaines d'avertissements, surtout des rappels. En CI, utilisez `diff` : seuls les constats nouveaux ferment la porte.
+- **Un premier `check` sur un projet est bavard** : sur 12 projets LangGraph publics, la version 0.2.4 a donné entre 0 et 113 constats, avec une médiane de 16, presque tous des avertissements (avis de sécurité des dépendances non comptés). En CI, utilisez `diff` : seuls les constats nouveaux ferment la porte.
 - Analyse statique : un graphe assemblé à partir de données d'exécution peut être incomplet. Aucun défaut n'est deviné à partir de ce qui n'est pas résolu : LGA003 le signale, et ferme la porte quand un fichier de l'agent n'a pas pu être lu ou quand `diff` ne retrouve plus les nœuds de la base. `--import` (sur demande, exécute votre code) comble les trous.
 
 ## Développement

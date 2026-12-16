@@ -1,17 +1,19 @@
 {
   "outil": "lgpact",
-  "version": "0.1.0",
+  "version": "0.2.4",
   "schema": 1,
   "mode": "audit",
   "projet": "agents-from-scratch",
   "revision": "603fc7a",
   "base": null,
-  "date": "2026-12-14 23:59 CET",
+  "date": "2026-12-16 15:20 CET",
   "porte": "fermee",
+  "porte_sur": "tous",
   "resume": {
     "bloquants": 7,
-    "avertissements": 27,
-    "derogations": 0
+    "avertissements": 33,
+    "derogations": 0,
+    "non_audites": 0
   },
   "constats": [
     {
@@ -20,6 +22,7 @@
       "famille": "rejeu",
       "gravite": "bloquant",
       "bloque": true,
+      "origine": null,
       "message": "Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl.py",
@@ -28,7 +31,7 @@
         "cle": "",
         "graphe": "agent_builder"
       },
-      "correction": "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le rendre idempotent avec une clé enregistrée dans l'état.",
+      "correction": "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le mettre dans une fonction `@task` (`from langgraph.func import task`), ou le rendre idempotent avec une clé enregistrée dans l'état.",
       "explication": "À la reprise, le nœud repart du début : cet effet de bord sera répété.",
       "derogation": null,
       "details": {
@@ -53,6 +56,7 @@
       "famille": "rejeu",
       "gravite": "bloquant",
       "bloque": true,
+      "origine": null,
       "message": "Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
@@ -61,7 +65,7 @@
         "cle": "",
         "graphe": "agent_builder"
       },
-      "correction": "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le rendre idempotent avec une clé enregistrée dans l'état.",
+      "correction": "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le mettre dans une fonction `@task` (`from langgraph.func import task`), ou le rendre idempotent avec une clé enregistrée dans l'état.",
       "explication": "À la reprise, le nœud repart du début : cet effet de bord sera répété.",
       "derogation": null,
       "details": {
@@ -86,6 +90,7 @@
       "famille": "rejeu",
       "gravite": "bloquant",
       "bloque": true,
+      "origine": null,
       "message": "Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
@@ -94,7 +99,7 @@
         "cle": "",
         "graphe": "agent_builder"
       },
-      "correction": "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le rendre idempotent avec une clé enregistrée dans l'état.",
+      "correction": "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le mettre dans une fonction `@task` (`from langgraph.func import task`), ou le rendre idempotent avec une clé enregistrée dans l'état.",
       "explication": "À la reprise, le nœud repart du début : cet effet de bord sera répété.",
       "derogation": null,
       "details": {
@@ -119,6 +124,7 @@
       "famille": "données personnelles",
       "gravite": "bloquant",
       "bloque": true,
+      "origine": null,
       "message": "La clé d'état « email » (JobKickoff) ressemble à une donnée personnelle et elle est copiée dans chaque point de reprise, sans purge détectée.",
       "endroit": {
         "fichier": "src/email_assistant/cron.py",
@@ -138,6 +144,7 @@
       "famille": "données personnelles",
       "gravite": "bloquant",
       "bloque": true,
+      "origine": null,
       "message": "La clé d'état « email_input » (State) ressemble à une donnée personnelle et elle est copiée dans chaque point de reprise, sans purge détectée.",
       "endroit": {
         "fichier": "src/email_assistant/schemas.py",
@@ -157,6 +164,7 @@
       "famille": "données personnelles",
       "gravite": "bloquant",
       "bloque": true,
+      "origine": null,
       "message": "LangGraph Platform conserve les points de reprise de 6 graphe(s) déployé(s) dans Postgres, et langgraph.json ne configure pas `checkpointer.ttl` (aucune autre purge trouvée).",
       "endroit": {
         "fichier": "langgraph.json",
@@ -185,6 +193,7 @@
       "famille": "dépendances",
       "gravite": "bloquant",
       "bloque": true,
+      "origine": null,
       "message": "langchain-core 0.3.63 : 6 avis de sécurité (PYSEC-2026-1518 (high), PYSEC-2026-373 (critical), PYSEC-2026-2562 (low), PYSEC-2026-2563 (moderate), PYSEC-2026-2564 (high), PYSEC-2026-2193 (high)) ; version qui les corrige tous : 1.3.3.",
       "endroit": {
         "fichier": "uv.lock",
@@ -238,8 +247,8 @@
           {
             "id": "PYSEC-2026-2563",
             "alias": [
-              "CVE-2026-40087",
-              "GHSA-926x-3r5x-gfhw"
+              "GHSA-926x-3r5x-gfhw",
+              "CVE-2026-40087"
             ],
             "gravite": "MODERATE",
             "corrige_dans": [
@@ -281,7 +290,8 @@
       "famille": "rejeu",
       "gravite": "avertissement",
       "bloque": false,
-      "message": "Le nœud « ingest_emails » a un effet de bord (`client.runs.delete`, ecriture) sans clé d'idempotence visible.",
+      "origine": null,
+      "message": "Le nœud « ingest_emails » a un effet de bord (`client.runs.delete` via `fetch_and_process_emails`, ecriture) sans clé d'idempotence passée à l'appel.",
       "endroit": {
         "fichier": "src/email_assistant/cron.py",
         "ligne": 53,
@@ -289,12 +299,13 @@
         "cle": "",
         "graphe": "graph"
       },
-      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.",
       "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
       "derogation": null,
       "details": {
         "appel": "client.runs.delete",
-        "categorie": "ecriture"
+        "categorie": "ecriture",
+        "cle": "absente"
       }
     },
     {
@@ -303,7 +314,8 @@
       "famille": "rejeu",
       "gravite": "avertissement",
       "bloque": false,
-      "message": "Le nœud « environment » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.",
+      "origine": null,
+      "message": "Le nœud « environment » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence passée à l'appel.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant.py",
         "ligne": 55,
@@ -311,12 +323,13 @@
         "cle": "",
         "graphe": "agent_builder"
       },
-      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.",
       "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
       "derogation": null,
       "details": {
         "appel": "tool.invoke",
-        "categorie": "outil"
+        "categorie": "outil",
+        "cle": "absente"
       }
     },
     {
@@ -325,7 +338,8 @@
       "famille": "rejeu",
       "gravite": "avertissement",
       "bloque": false,
-      "message": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.",
+      "origine": null,
+      "message": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence passée à l'appel.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl.py",
         "ligne": 199,
@@ -333,12 +347,13 @@
         "cle": "",
         "graphe": "agent_builder"
       },
-      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.",
       "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
       "derogation": null,
       "details": {
         "appel": "tool.invoke",
-        "categorie": "outil"
+        "categorie": "outil",
+        "cle": "absente"
       }
     },
     {
@@ -347,7 +362,8 @@
       "famille": "rejeu",
       "gravite": "avertissement",
       "bloque": false,
-      "message": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.",
+      "origine": null,
+      "message": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence passée à l'appel.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
         "ligne": 269,
@@ -355,12 +371,13 @@
         "cle": "",
         "graphe": "agent_builder"
       },
-      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.",
       "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
       "derogation": null,
       "details": {
         "appel": "tool.invoke",
-        "categorie": "outil"
+        "categorie": "outil",
+        "cle": "absente"
       }
     },
     {
@@ -369,7 +386,8 @@
       "famille": "rejeu",
       "gravite": "avertissement",
       "bloque": false,
-      "message": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.",
+      "origine": null,
+      "message": "Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence passée à l'appel.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
         "ligne": 270,
@@ -377,12 +395,13 @@
         "cle": "",
         "graphe": "agent_builder"
       },
-      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.",
       "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
       "derogation": null,
       "details": {
         "appel": "tool.invoke",
-        "categorie": "outil"
+        "categorie": "outil",
+        "cle": "absente"
       }
     },
     {
@@ -391,7 +410,8 @@
       "famille": "rejeu",
       "gravite": "avertissement",
       "bloque": false,
-      "message": "Le nœud « mark_as_read_node » a un effet de bord (`service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute`, ecriture) sans clé d'idempotence visible.",
+      "origine": null,
+      "message": "Le nœud « mark_as_read_node » a un effet de bord (`service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute` via `mark_as_read`, ecriture) sans clé d'idempotence passée à l'appel.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
         "ligne": 475,
@@ -399,12 +419,13 @@
         "cle": "",
         "graphe": "agent_builder"
       },
-      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.",
+      "correction": "Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.",
       "explication": "Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.",
       "derogation": null,
       "details": {
         "appel": "service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute",
-        "categorie": "ecriture"
+        "categorie": "ecriture",
+        "cle": "absente"
       }
     },
     {
@@ -413,6 +434,7 @@
       "famille": "rejeu",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Le nœud « ingest_emails » déclenche `client.runs.delete` (ecriture) sans nœud d'approbation humaine sur tous les chemins qui y mènent.",
       "endroit": {
         "fichier": "src/email_assistant/cron.py",
@@ -421,7 +443,7 @@
         "cle": "",
         "graphe": "graph"
       },
-      "correction": "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible.",
+      "correction": "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible, et retirer toute arête qui mène à l'action sans passer par lui.",
       "explication": "Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.",
       "derogation": null,
       "details": {
@@ -435,6 +457,7 @@
       "famille": "rejeu",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Le nœud « environment » déclenche `tool.invoke` (outil) sans nœud d'approbation humaine sur tous les chemins qui y mènent.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant.py",
@@ -443,7 +466,7 @@
         "cle": "",
         "graphe": "agent_builder"
       },
-      "correction": "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible.",
+      "correction": "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible, et retirer toute arête qui mène à l'action sans passer par lui.",
       "explication": "Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.",
       "derogation": null,
       "details": {
@@ -457,6 +480,7 @@
       "famille": "rejeu",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Le nœud « mark_as_read_node » déclenche `service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute` (ecriture) sans nœud d'approbation humaine sur tous les chemins qui y mènent.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
@@ -465,7 +489,7 @@
         "cle": "",
         "graphe": "agent_builder"
       },
-      "correction": "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible.",
+      "correction": "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible, et retirer toute arête qui mène à l'action sans passer par lui.",
       "explication": "Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.",
       "derogation": null,
       "details": {
@@ -479,6 +503,7 @@
       "famille": "données personnelles",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Des traces sont activées ou prévues (LANGSMITH_TRACING, LANGSMITH_API_KEY, LANGCHAIN_TRACING_V2) sans masquage des entrées et sorties.",
       "endroit": {
         "fichier": ".env.example",
@@ -487,10 +512,194 @@
         "cle": "",
         "graphe": ""
       },
-      "correction": "Activer le masquage (`LANGSMITH_HIDE_INPUTS` / `LANGSMITH_HIDE_OUTPUTS`, anonymiseur, `mask=` de Langfuse) ou n'envoyer que des métadonnées.",
+      "correction": "Activer le masquage (`LANGSMITH_HIDE_INPUTS` / `LANGSMITH_HIDE_OUTPUTS`, anonymiseur, `mask=` de Langfuse) ou n'envoyer que des métadonnées. Masquer les entrées et les sorties ne suffit pas : le champ d'erreur n'est pas couvert, et c'est là que part la valeur passée à `interrupt()` (LGA305). Écrire un test qui intercepte l'envoi réel et y cherche une donnée personnelle connue.",
       "explication": "Les traces envoient le contenu des entrées et sorties sans masquage.",
       "derogation": null,
       "details": {
+        "indices": [
+          ".env.example:2 (LANGSMITH_TRACING)",
+          ".env.example:3 (LANGSMITH_API_KEY)",
+          "tests/run_all_tests.py:58 (LANGCHAIN_TRACING_V2)"
+        ]
+      }
+    },
+    {
+      "code": "LGA305",
+      "titre": "Donnée personnelle passée à interrupt() avec des traces actives",
+      "famille": "données personnelles",
+      "gravite": "avertissement",
+      "bloque": false,
+      "origine": null,
+      "message": "Le nœud « triage_interrupt_handler » passe « email_markdown », « email_thread », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl.py",
+        "ligne": 132,
+        "noeud": "triage_interrupt_handler",
+        "cle": "",
+        "graphe": "overall_workflow"
+      },
+      "correction": "Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.",
+      "explication": "La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.",
+      "derogation": null,
+      "details": {
+        "cles": [
+          "email_markdown",
+          "email_thread",
+          "email_input"
+        ],
+        "indices": [
+          ".env.example:2 (LANGSMITH_TRACING)",
+          ".env.example:3 (LANGSMITH_API_KEY)",
+          "tests/run_all_tests.py:58 (LANGCHAIN_TRACING_V2)"
+        ]
+      }
+    },
+    {
+      "code": "LGA305",
+      "titre": "Donnée personnelle passée à interrupt() avec des traces actives",
+      "famille": "données personnelles",
+      "gravite": "avertissement",
+      "bloque": false,
+      "origine": null,
+      "message": "Le nœud « interrupt_handler » passe « original_email_markdown », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl.py",
+        "ligne": 248,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.",
+      "explication": "La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.",
+      "derogation": null,
+      "details": {
+        "cles": [
+          "original_email_markdown",
+          "email_input"
+        ],
+        "indices": [
+          ".env.example:2 (LANGSMITH_TRACING)",
+          ".env.example:3 (LANGSMITH_API_KEY)",
+          "tests/run_all_tests.py:58 (LANGCHAIN_TRACING_V2)"
+        ]
+      }
+    },
+    {
+      "code": "LGA305",
+      "titre": "Donnée personnelle passée à interrupt() avec des traces actives",
+      "famille": "données personnelles",
+      "gravite": "avertissement",
+      "bloque": false,
+      "origine": null,
+      "message": "Le nœud « triage_interrupt_handler » passe « email_markdown », « email_thread », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
+        "ligne": 186,
+        "noeud": "triage_interrupt_handler",
+        "cle": "",
+        "graphe": "overall_workflow"
+      },
+      "correction": "Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.",
+      "explication": "La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.",
+      "derogation": null,
+      "details": {
+        "cles": [
+          "email_markdown",
+          "email_thread",
+          "email_input"
+        ],
+        "indices": [
+          ".env.example:2 (LANGSMITH_TRACING)",
+          ".env.example:3 (LANGSMITH_API_KEY)",
+          "tests/run_all_tests.py:58 (LANGCHAIN_TRACING_V2)"
+        ]
+      }
+    },
+    {
+      "code": "LGA305",
+      "titre": "Donnée personnelle passée à interrupt() avec des traces actives",
+      "famille": "données personnelles",
+      "gravite": "avertissement",
+      "bloque": false,
+      "origine": null,
+      "message": "Le nœud « interrupt_handler » passe « original_email_markdown », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
+        "ligne": 318,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.",
+      "explication": "La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.",
+      "derogation": null,
+      "details": {
+        "cles": [
+          "original_email_markdown",
+          "email_input"
+        ],
+        "indices": [
+          ".env.example:2 (LANGSMITH_TRACING)",
+          ".env.example:3 (LANGSMITH_API_KEY)",
+          "tests/run_all_tests.py:58 (LANGCHAIN_TRACING_V2)"
+        ]
+      }
+    },
+    {
+      "code": "LGA305",
+      "titre": "Donnée personnelle passée à interrupt() avec des traces actives",
+      "famille": "données personnelles",
+      "gravite": "avertissement",
+      "bloque": false,
+      "origine": null,
+      "message": "Le nœud « triage_interrupt_handler » passe « email_markdown », « email_id », « email_thread », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
+        "ligne": 187,
+        "noeud": "triage_interrupt_handler",
+        "cle": "",
+        "graphe": "overall_workflow"
+      },
+      "correction": "Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.",
+      "explication": "La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.",
+      "derogation": null,
+      "details": {
+        "cles": [
+          "email_markdown",
+          "email_id",
+          "email_thread",
+          "email_input"
+        ],
+        "indices": [
+          ".env.example:2 (LANGSMITH_TRACING)",
+          ".env.example:3 (LANGSMITH_API_KEY)",
+          "tests/run_all_tests.py:58 (LANGCHAIN_TRACING_V2)"
+        ]
+      }
+    },
+    {
+      "code": "LGA305",
+      "titre": "Donnée personnelle passée à interrupt() avec des traces actives",
+      "famille": "données personnelles",
+      "gravite": "avertissement",
+      "bloque": false,
+      "origine": null,
+      "message": "Le nœud « interrupt_handler » passe « original_email_markdown », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.",
+      "endroit": {
+        "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
+        "ligne": 319,
+        "noeud": "interrupt_handler",
+        "cle": "",
+        "graphe": "agent_builder"
+      },
+      "correction": "Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.",
+      "explication": "La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.",
+      "derogation": null,
+      "details": {
+        "cles": [
+          "original_email_markdown",
+          "email_input"
+        ],
         "indices": [
           ".env.example:2 (LANGSMITH_TRACING)",
           ".env.example:3 (LANGSMITH_API_KEY)",
@@ -504,6 +713,7 @@
       "famille": "hygiène du graphe",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Boucle environment ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant.py",
@@ -528,6 +738,7 @@
       "famille": "hygiène du graphe",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Boucle interrupt_handler ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl.py",
@@ -552,6 +763,7 @@
       "famille": "hygiène du graphe",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Boucle interrupt_handler ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
@@ -576,6 +788,7 @@
       "famille": "hygiène du graphe",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Boucle interrupt_handler ↔ llm_call sans compteur dans l'état ni comparaison chiffrée dans le routage.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
@@ -600,6 +813,7 @@
       "famille": "hygiène du graphe",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Le nœud « mark_as_read_node » n'est accessible depuis START par aucun chemin.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
@@ -619,6 +833,7 @@
       "famille": "hygiène du graphe",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant.py",
@@ -643,6 +858,7 @@
       "famille": "hygiène du graphe",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl.py",
@@ -667,6 +883,7 @@
       "famille": "hygiène du graphe",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl_memory.py",
@@ -691,6 +908,7 @@
       "famille": "hygiène du graphe",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Le graphe « agent_builder » contient une boucle et aucune `recursion_limit` n'est configurée dans le projet.",
       "endroit": {
         "fichier": "src/email_assistant/email_assistant_hitl_memory_gmail.py",
@@ -715,6 +933,7 @@
       "famille": "dépendances",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "langchain 0.3.25 : 2 avis de sécurité (PYSEC-2026-2192 (moderate), PYSEC-2026-2555 (high)) ; version qui les corrige tous : 1.3.9.",
       "endroit": {
         "fichier": "uv.lock",
@@ -733,9 +952,9 @@
           {
             "id": "PYSEC-2026-2192",
             "alias": [
-              "CVE-2026-55443",
+              "PYSEC-2026-2556",
               "GHSA-gr75-jv2w-4656",
-              "PYSEC-2026-2556"
+              "CVE-2026-55443"
             ],
             "gravite": "MODERATE",
             "corrige_dans": [
@@ -764,6 +983,7 @@
       "famille": "dépendances",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "langchain-openai 0.3.19 : 1 avis de sécurité (PYSEC-2026-76 (low)) ; version qui les corrige tous : 1.1.14.",
       "endroit": {
         "fichier": "uv.lock",
@@ -801,6 +1021,7 @@
       "famille": "dépendances",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "langchain-text-splitters 0.3.8 : 2 avis de sécurité (PYSEC-2026-1520 (high), PYSEC-2026-77 (moderate)) ; version qui les corrige tous : 1.1.2.",
       "endroit": {
         "fichier": "uv.lock",
@@ -830,8 +1051,8 @@
           {
             "id": "PYSEC-2026-77",
             "alias": [
-              "CVE-2026-41481",
-              "GHSA-fv5p-p927-qmxr"
+              "GHSA-fv5p-p927-qmxr",
+              "CVE-2026-41481"
             ],
             "gravite": "MODERATE",
             "corrige_dans": [
@@ -849,6 +1070,7 @@
       "famille": "dépendances",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "langgraph 0.4.8 : 1 avis de sécurité (PYSEC-2026-83 (moderate)) ; version qui les corrige tous : 1.0.10.",
       "endroit": {
         "fichier": "uv.lock",
@@ -886,6 +1108,7 @@
       "famille": "dépendances",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "langgraph-api 0.2.40 : 3 avis de sécurité (PYSEC-2026-3858 (moderate), PYSEC-2026-3857 (moderate), CVE-2026-118668 (high)) ; version qui les corrige tous : 0.15.0.",
       "endroit": {
         "fichier": "uv.lock",
@@ -904,8 +1127,8 @@
           {
             "id": "PYSEC-2026-3858",
             "alias": [
-              "GHSA-jfj5-wrj9-63x4",
-              "CVE-2026-55236"
+              "CVE-2026-55236",
+              "GHSA-jfj5-wrj9-63x4"
             ],
             "gravite": "MODERATE",
             "corrige_dans": [
@@ -944,6 +1167,7 @@
       "famille": "dépendances",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "langgraph-checkpoint 2.0.26 : 3 avis de sécurité (PYSEC-2026-1527 (high), PYSEC-2026-2574 (moderate), PYSEC-2026-2573 (moderate)) ; version qui les corrige tous : 4.1.1.",
       "endroit": {
         "fichier": "uv.lock",
@@ -962,8 +1186,8 @@
           {
             "id": "PYSEC-2026-1527",
             "alias": [
-              "GHSA-wwqv-p2pp-99h5",
-              "CVE-2025-64439"
+              "CVE-2025-64439",
+              "GHSA-wwqv-p2pp-99h5"
             ],
             "gravite": "HIGH",
             "corrige_dans": [
@@ -984,8 +1208,8 @@
           {
             "id": "PYSEC-2026-2573",
             "alias": [
-              "CVE-2026-48775",
-              "GHSA-fjqc-hq36-qh5p"
+              "GHSA-fjqc-hq36-qh5p",
+              "CVE-2026-48775"
             ],
             "gravite": "MODERATE",
             "corrige_dans": [
@@ -1003,6 +1227,7 @@
       "famille": "dépendances",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "langgraph-sdk 0.1.70 : 3 avis de sécurité (PYSEC-2026-2194 (moderate), PYSEC-2026-2575 (moderate), PYSEC-2026-4240 (high)) ; version qui les corrige tous : 0.4.4.",
       "endroit": {
         "fichier": "uv.lock",
@@ -1044,8 +1269,8 @@
           {
             "id": "PYSEC-2026-4240",
             "alias": [
-              "CVE-2026-104873",
-              "GHSA-fvww-7h3r-vfhp"
+              "GHSA-fvww-7h3r-vfhp",
+              "CVE-2026-104873"
             ],
             "gravite": "HIGH",
             "corrige_dans": [
@@ -1063,6 +1288,7 @@
       "famille": "présence",
       "gravite": "avertissement",
       "bloque": false,
+      "origine": null,
       "message": "Évaluations trouvées (src/email_assistant/eval, src/email_assistant/eval/evaluate_triage.py) mais aucun fichier de CI (.github/workflows/claude-code-review.yml, .github/workflows/claude.yml) ne les lance.",
       "endroit": {
         "fichier": ".github/workflows/claude-code-review.yml",

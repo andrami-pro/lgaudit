@@ -4,8 +4,8 @@
 
 <p align="center">
   <a href="https://github.com/andrami-pro/lgpact/actions/workflows/ci.yml"><img src="https://github.com/andrami-pro/lgpact/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776ab" alt="Python 3.11 to 3.13">
-  <img src="https://img.shields.io/badge/LangGraph-StateGraph-1c3c3c" alt="LangGraph StateGraph">
+  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776ab" alt="Python 3.11 to 3.14">
+  <img src="https://img.shields.io/badge/LangGraph-StateGraph%20%2B%20prebuilt%20agents-1c3c3c" alt="LangGraph StateGraph and prebuilt agents">
   <img src="https://img.shields.io/badge/runs-offline%20%C2%B7%20no%20LLM%20in%20the%20gate-2e7d32" alt="Runs offline, no LLM in the gate">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
@@ -32,11 +32,23 @@ state key 'note' removed                 answer=approved  emails_sent=2
 
 Tests rarely catch either: they start fresh threads, not threads paused by the previous version.
 
+A third failure needs no deployment at all:
+
+**3. Misspell a tool name in the approval list.** In a `create_agent` agent, approval is set by tool name. If the tool is `send_email` and the list says `sendEmail`, LangChain 1.7.0 raises no error, the agent never pauses, and the email leaves without approval:
+
+```text
+$ uv run --with "langchain==1.7.0" --with "langgraph==1.3.3" python demo/misspelled_approval.py
+approval on send_email   paused=yes  emails_sent=0
+approval on sendEmail    paused=NO   emails_sent=1
+```
+
+lgpact closes the gate on it (LGA205, human approval set on a tool the agent does not have).
+
 ## What lgpact does
 
 - **`lgpact diff`** compares the pull request with its base. It rebuilds both graphs from source, without running your code, and closes the gate (exit 1) on what breaks paused threads: a node removed or renamed, a state key renamed or narrowed, a reducer changed, a side effect moved before `interrupt()`. Only **new** findings close the gate: existing debt is reported, not blocking.
 - **`lgpact migrate`** writes the additive fix: keep the old node name as an alias for paused threads, with a dated waiver to remove it once they are done. The third line of the output above is that fix.
-- **`lgpact check`** audits a whole project: replay, personal data in checkpoints and traces, graph hygiene, vulnerable `langchain*`/`langgraph*` versions. 31 deterministic rules with stable codes (`LGA201`).
+- **`lgpact check`** audits a whole project, `StateGraph` graphs and prebuilt agents (`create_agent`, `create_react_agent`, `create_deep_agent`): replay, human approvals that never trigger, personal data in checkpoints and traces, graph hygiene, vulnerable `langchain*`/`langgraph*` versions. 31 deterministic rules with stable codes (`LGA201`).
 - **The agent contract** (`[contrat]` in `lgpact.toml`) declares which side effects the agent may produce, which need human approval or an idempotency key, which state keys hold personal data and for how long. `lgpact` checks the code against it, and six skills for coding agents write and maintain it, starting with [building a new agent](#build-an-agent).
 
 <p align="center"><img src="docs/img/contrat.en.svg" alt="The agent contract at the centre: create, adopt and change write it; evaluate, the CI gate and explain read it or enforce it" width="860"></p>
@@ -92,7 +104,7 @@ uvx --from "git+https://github.com/andrami-pro/lgpact" lgpact check path/to/proj
 uvx --from "git+https://github.com/andrami-pro/lgpact" lgpact diff --base origin/main
 ```
 
-Python 3.11+. lgpact never imports your project: no dependencies, secrets or network needed (except `pip-audit` for LGA501, reported as *not verified* offline, never as a false green). Output is in English; `--lang fr` switches to French.
+Python 3.11+. Run lgpact on a Python at least as recent as your project's: a file whose syntax is too new cannot be read, and LGA003 says so. lgpact never imports your project: no dependencies, secrets or network needed (except `pip-audit` for LGA501, reported as *not verified* offline, never as a false green). Output is in English; `--lang fr` switches to French.
 
 **In CI**, on every pull request:
 
@@ -114,7 +126,7 @@ The Action compares the PR with its base branch, writes the Markdown report to t
 
 <p align="center"><img src="docs/img/fonctionnement.en.svg" alt="Repository and base revision, static AST reading, graph model and contract, 31 deterministic rules in 8 families, gate with exit 0 or 1, reports" width="860"></p>
 
-Nothing in your project is run. lgpact parses the Python files, rebuilds each `StateGraph` (nodes, edges, state keys, reducers, interrupts, checkpointer), reads the base revision with `git archive` for `diff`, applies the rules and returns an exit code CI can act on (0 gate open, 1 gate closed, 2 usage error, 3 stopped with no verdict). No model takes part in the gate: the same code gives the same result ([ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md)).
+Nothing in your project is run. lgpact parses the Python files, rebuilds each `StateGraph` (nodes, edges, state keys, reducers, interrupts, checkpointer), reads the tools, human approval and checkpointer of prebuilt agents, reads the base revision with `git archive` for `diff`, applies the rules and returns an exit code CI can act on (0 gate open, 1 gate closed, 2 usage error, 3 stopped with no verdict). No model takes part in the gate: the same code gives the same result ([ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md)).
 
 Reports: `terminal`, `markdown` (a technical part, a part for the product owner and DPO, and a Mermaid diagram of each graph with the affected nodes highlighted), `json` (stable schema) and `sarif`.
 
@@ -223,12 +235,13 @@ lgpact:
 
 ## Scope
 
-lgpact is most useful for teams running `StateGraph` agents with `interrupt()` and a persistent checkpointer, where approval threads outlive deployments. Be clear about what it does not do:
+lgpact is most useful for teams running `StateGraph` agents with `interrupt()` and a persistent checkpointer, where approval threads outlive deployments. It also checks human approval in prebuilt agents. Be clear about what it does not do:
 
 - **Prebuilt agents are read in part.** In `create_agent`, `create_react_agent` and `create_deep_agent`, lgpact checks the tools, the human approval (`interrupt_on`) and the checkpointer. It does not read your own middleware, tools from an MCP server or another package, or the data the agent persists, and `lgpact diff` does not compare these agents.
 - **It does not read the functional API** (`@entrypoint`, `@task`). In both cases LGA003 says what was not checked instead of reporting a false green.
+- **It misses one double run.** When a tool acts, then calls a subagent that pauses for approval, the resume runs the tool from the start and its action happens twice. Put the action after the subagent call, or in a separate tool.
 - **Side effects are recognised by name** (HTTP, email, queries, payments, writes, in English, French and Spanish), or by the library they come from (HTTP clients, SQL databases, Stripe, Twilio, Slack, AWS, GitHub, Jira, Notion). Calls it does not know are missed; the contract lets you declare them.
-- **`check` on a project for the first time is noisy**: expect a few dozen warnings, mostly reminders. In CI, use `diff`: only new findings close the gate.
+- **`check` on a project for the first time is noisy**: on 12 public LangGraph projects, version 0.2.4 reported between 0 and 113 findings, with a median of 16, nearly all warnings (dependency advisories not counted). In CI, use `diff`: only new findings close the gate.
 - Static analysis: graphs assembled from runtime data can be incomplete. No defect is guessed from what cannot be resolved: LGA003 reports it, and closes the gate when an agent file could not be read or when `diff` can no longer find the base's nodes. `--import` (opt-in, runs your code) can fill the gaps.
 
 ## Development
