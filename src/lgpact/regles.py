@@ -44,6 +44,8 @@ def constat(code: str, message: str, endroit: Endroit, **details) -> Constat:
 
 
 def auditer(projet: Projet, config: Configuration) -> list[Constat]:
+    from lgpact.regles_agents import regles_agents
+
     constats: list[Constat] = []
     for g in projet.graphes:
         constats += regles_rejeu(g, config.contrat)
@@ -51,6 +53,7 @@ def auditer(projet: Projet, config: Configuration) -> list[Constat]:
         constats += regles_interruption_tracee(g, projet, config)
         constats += regles_hygiene(g, projet)
     constats += regles_rejeu_outils(projet)
+    constats += regles_agents(projet, config)
     constats += regles_donnees_projet(projet, config)
     constats += regles_presence(projet, config.contrat, config.source)
     constats += regles_contrat(projet, config)
@@ -1045,6 +1048,11 @@ def effets_de_l_outil(projet: Projet, nom: str) -> list[EffetDeBord]:
     return [e for e in outil.fonction.effets_tous if e.sensible] if outil and outil.fonction else []
 
 
+def agents_qui_executent(projet: Projet, nom: str) -> list[str]:
+    """Les agents préfabriqués qui ont cet outil ; LGA204 y est vérifiée par `regles_agents`."""
+    return sorted({p.nom for a in projet.agents for p in [a, *a.sous_agents] if nom in p.outils})
+
+
 def outils_tous_declares(e: EffetDeBord, projet: Projet, contrat: Contrat) -> bool:
     """`tool.invoke(...)` : tous les outils que cet appel peut exécuter sont-ils couverts par le contrat ?
 
@@ -1140,7 +1148,7 @@ def regles_outils(projet: Projet, config: Configuration) -> list[Constat]:
     `tool.invoke`, `ToolNode`). Ce qui ne peut pas être décidé sort en LGA003, jamais en silence.
     """
     contrat = config.contrat
-    if contrat is None or not projet.graphes:
+    if contrat is None or not (projet.graphes or projet.agents):
         return []
     constats: list[Constat] = []
     sites = executions(projet)
@@ -1160,7 +1168,11 @@ def regles_outils(projet: Projet, config: Configuration) -> list[Constat]:
                 for nom in projet.outils
                 if any(e.declare == effet.appel for e in effets_de_l_outil(projet, nom))
             ]
-            verifies = [nom for nom in porteurs if any(x.site.possible(nom) is not False for x in sites)]
+            verifies = [
+                nom
+                for nom in porteurs
+                if agents_qui_executent(projet, nom) or any(x.site.possible(nom) is not False for x in sites)
+            ]
             for nom in verifies:
                 constats += _verifier_outil(projet, config, effet, nom, sites)
             if not verifies:
@@ -1224,7 +1236,8 @@ def _verifier_outil(
     fichier, ligne = endroit_de_l_indice(ou)
     certains = [x for x in sites if x.site.possible(nom) is True]
     possibles = [x for x in sites if x.site.possible(nom) is None]
-    if not certains and not possibles:
+    agents = agents_qui_executent(projet, nom)
+    if not certains and not possibles and not agents:
         return [
             constat(
                 "LGA003",
@@ -1349,7 +1362,7 @@ def _verifier_outil(
             for e in vises:
                 if e.cle != "passee":
                     distincts.setdefault(sans_arguments(e.appel), e)
-            executants = sorted({x.noeud for x in certains}) or sorted({x.noeud for x in possibles})
+            executants = sorted({x.noeud for x in certains}) or agents or sorted({x.noeud for x in possibles})
             for e in distincts.values():
                 par_qui = ", ".join(guillemets(n) for n in executants)
                 constats.append(
@@ -1495,7 +1508,7 @@ def regles_non_audite(projet: Projet) -> list[Constat]:
                     checkpointer=g.checkpointer.texte,
                 )
             )
-    if not projet.graphes and projet.imports_agents and not constats:
+    if not projet.graphes and not projet.agents and projet.imports_agents and not constats:
         fichiers = projet.imports_agents
         constats.append(
             constat(

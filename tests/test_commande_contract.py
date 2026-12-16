@@ -138,7 +138,7 @@ def test_parties_non_lues_en_entete(tmp_path, capsys):
         tmp_path,
         {
             "agent.py": AGENT,
-            "autre.py": "from langgraph.prebuilt import create_react_agent\n\nagent = create_react_agent(m, [])\n",
+            "autre.py": "from langgraph.prebuilt import create_react_agent\n\nagent = create_react_agent(m, ailleurs)\n",
             "outils.py": """
                 from langgraph.prebuilt import ToolNode
 

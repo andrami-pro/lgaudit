@@ -61,6 +61,7 @@ Gravité par défaut entre crochets. Chaque règle : code, titre, explication co
 - LGA202 [bloquant] `interrupt()` ou `interrupt_before/after` sans checkpointer au `compile`.
 - LGA203 [avertissement] Effet de bord sans clé d'idempotence passée à l'appel (une clé nulle ou jamais passée ne compte pas) ; un constat par appel distinct du nœud.
 - LGA204 [avertissement] Effet de bord sensible (exécution de requête, envoi, écriture) sans nœud d'approbation humaine en amont ; bloquant quand le contrat déclare l'effet `approbation = true` et qu'un chemin saute l'interruption. Un effet déclaré par `outil` est suivi jusqu'aux appels qui exécutent l'outil (`tools_by_name[nom]`, `tool.invoke`, `ToolNode`) et aux filtres par nom du nœud ; l'indécidable sort en LGA003.
+- LGA205 [avertissement] `interrupt_on` d'un agent préfabriqué nomme un outil que l'agent n'a pas : la validation ne se déclenche jamais. Bloquant quand le nom ressemble à celui d'un de ses outils.
 
 **Données personnelles**
 - LGA301 [bloquant] Clé d'état au nom de donnée personnelle (liste FR/EN extensible : salaire, rémunération, nir, numéro de sécurité sociale, iban, email, téléphone, adresse, date de naissance, santé, arrêt maladie, handicap…) persistée par un checkpointer sans politique de purge détectée.

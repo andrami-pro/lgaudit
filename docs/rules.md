@@ -18,6 +18,7 @@ Default severity: *blocking* closes the gate, *warning* leaves it open. Both can
 | [LGA202](#lga202) | replay | blocking | Interrupt without a checkpointer |
 | [LGA203](#lga203) | replay | warning | Side effect without an idempotency key |
 | [LGA204](#lga204) | replay | warning | Sensitive side effect without human approval |
+| [LGA205](#lga205) | replay | warning | Human approval set on a tool the agent does not have |
 | [LGA301](#lga301) | personal data | blocking | Personal data persisted without purge |
 | [LGA302](#lga302) | personal data | blocking | Persistent checkpointer without retention |
 | [LGA303](#lga303) | personal data | warning | Traces without masking |
@@ -67,7 +68,7 @@ A waiver that matches no finding is often left over from an old problem that was
 
 lgpact could not read this part of the agent: the absence of findings there proves nothing.
 
-lgpact models graphs built with `StateGraph`. It does not read the functional API (`@entrypoint`, `@task`), the inside of prebuilt agents (`create_agent`, `create_react_agent`, `create_deep_agent`), or a graph where no node could be resolved. A checkpointer received as a parameter is traced back to where the project builds it (calls outside tests, a value returned by a project function, the parameter's annotation); when that trail ends, the “unidentified checkpointer” finding says that LGA301 and LGA302 could not apply to the graph. When the project imports langgraph, langchain or deepagents but no graph is read, no replay, data or hygiene rule applies: the gate stays open with nothing checked. This finding says so, in every report format. With a contract, two more cases: “declared effect not verified”, when a contract effect (`appel` or `outil`) exists in the code but could not be tied to any node, and so to no replay rule; and “tool not verified”, when a tool declared `approbation = true` or `idempotent = false` goes through a call lgpact cannot decide on (an unreadable tool list or name filter, `interrupt()` inside a branch, a tool body outside the project). It is a warning, except in two cases where an open gate would be a false green, and where it blocks: an agent file could not be read (syntax rejected by the Python running lgpact, file too large); or, in `lgpact diff`, a graph can no longer be read in full and nodes from the base cannot be found in it. Set `[gravites] LGA003 = "bloquant"` to make it block in every case, so that CI rejects a partial audit.
+lgpact models graphs built with `StateGraph`. It does not read the functional API (`@entrypoint`, `@task`) or a graph where no node could be resolved. In prebuilt agents (`create_agent`, `create_react_agent`, `create_deep_agent`) it reads the tools, the human approval and the checkpointer; “agent read in part” says what it missed: tools from another package or an MCP server, the project's own middleware, a computed `interrupt_on`, and the data a persistent checkpointer keeps. A checkpointer received as a parameter is traced back to where the project builds it (calls outside tests, a value returned by a project function, the parameter's annotation); when that trail ends, the “unidentified checkpointer” finding says that LGA301 and LGA302 could not apply to the graph. When the project imports langgraph, langchain or deepagents but no graph is read, no replay, data or hygiene rule applies: the gate stays open with nothing checked. This finding says so, in every report format. With a contract, two more cases: “declared effect not verified”, when a contract effect (`appel` or `outil`) exists in the code but could not be tied to any node, and so to no replay rule; and “tool not verified”, when a tool declared `approbation = true` or `idempotent = false` goes through a call lgpact cannot decide on (an unreadable tool list or name filter, `interrupt()` inside a branch, a tool body outside the project). It is a warning, except in two cases where an open gate would be a false green, and where it blocks: an agent file could not be read (syntax rejected by the Python running lgpact, file too large); or, in `lgpact diff`, a graph can no longer be read in full and nodes from the base cannot be found in it. Set `[gravites] LGA003 = "bloquant"` to make it block in every case, so that CI rejects a partial audit.
 
 **Fix**: Check this part by hand (side effects before `interrupt()`, checkpointer, retention), or write it with `StateGraph` so lgpact can read it. For an unidentified checkpointer: annotate the parameter with its class (`PostgresSaver`, `InMemorySaver`) or build it in a project function. Once checked, add a justified waiver.
 
@@ -151,9 +152,9 @@ When a human answers `interrupt()`, LangGraph re-runs the node from its first li
 
 `interrupt()` or `interrupt_before/after` cannot work without a checkpointer.
 
-To pause a thread, LangGraph must save its state. Without a `checkpointer` at `compile`, the interrupt raises an error at run time, or the human approval can never resume. Subgraphs inherit the parent's checkpointer, and LangGraph Platform provides one: these cases are not reported. A checkpointer set after `compile()` (`agent.checkpointer = saver`) or passed through `compile(**options)` counts too: when lgpact cannot identify it, it says so with LGA003.
+To pause a thread, LangGraph must save its state. Without a `checkpointer` at `compile`, the interrupt raises an error at run time, or the human approval can never resume. Subgraphs inherit the parent's checkpointer, and LangGraph Platform provides one: these cases are not reported. A checkpointer set after `compile()` (`agent.checkpointer = saver`) or passed through `compile(**options)` counts too: when lgpact cannot identify it, it says so with LGA003. A prebuilt agent that asks for approval (`HumanInTheLoopMiddleware`, `interrupt_on`, a tool that calls `interrupt()`) follows the same rule: the pause happens, then the resume fails (“Cannot use Command(resume=...) without checkpointer”, langchain 1.7.0). A subagent run inside a tool or a node inherits the checkpointer of the agent that calls it: it is not reported.
 
-**Fix**: Pass a checkpointer to `compile(checkpointer=...)` (PostgresSaver in production, InMemorySaver in tests).
+**Fix**: Pass a checkpointer to `compile(checkpointer=...)` or `create_agent(checkpointer=...)` (PostgresSaver in production, InMemorySaver in tests).
 
 **For the product owner and the DPO**: The human approval step planned in the flow cannot work as it stands.
 
@@ -175,11 +176,23 @@ A node can run more than once: resume after an error, retry policy, replay after
 
 A query execution, a message or a write happens with no human approval upstream.
 
-For an agent that runs queries, sends messages or writes data, a human approval before the action is the simplest guard against a model error. lgpact looks for a node containing `interrupt()`, or an `interrupt_before`, on every path that leads to the node. With a contract, `approbation = true` on a declared effect requires this approval: a single path that reaches the effect without going through the interrupt (an edge that skips the approval node) makes the finding blocking, and the message spells out that path. `approbation = false` clears the finding. An effect declared by `outil` (or an `appel` written inside a tool's body) is traced to the calls that run the tool (`tools_by_name[name]`, `tool.invoke`, `ToolNode`): when the node filters by name (`if tool_call["name"] in hitl_tools`), the tool must reach its call after an `interrupt()` in the same pass, or after an approval node upstream. Whatever cannot be decided comes out as LGA003 “tool not verified”.
+For an agent that runs queries, sends messages or writes data, a human approval before the action is the simplest guard against a model error. lgpact looks for a node containing `interrupt()`, or an `interrupt_before`, on every path that leads to the node. With a contract, `approbation = true` on a declared effect requires this approval: a single path that reaches the effect without going through the interrupt (an edge that skips the approval node) makes the finding blocking, and the message spells out that path. `approbation = false` clears the finding. An effect declared by `outil` (or an `appel` written inside a tool's body) is traced to the calls that run the tool (`tools_by_name[name]`, `tool.invoke`, `ToolNode`): when the node filters by name (`if tool_call["name"] in hitl_tools`), the tool must reach its call after an `interrupt()` in the same pass, or after an approval node upstream. Whatever cannot be decided comes out as LGA003 “tool not verified”. In a prebuilt agent, the approval is the `interrupt_on` entry that carries the tool's name; a tool with a sensitive effect and no such entry is reported.
 
 **Fix**: Add an approval node with `interrupt()` before the action, at least when it is costly or sensitive, and remove any edge that reaches the action without going through it.
 
 **For the product owner and the DPO**: The agent triggers a real action that no human can approve first.
+
+## LGA205
+
+**Human approval set on a tool the agent does not have** · family replay · default severity: warning
+
+`interrupt_on` names an unknown tool: the approval never fires.
+
+`HumanInTheLoopMiddleware(interrupt_on={...})` and `create_deep_agent(interrupt_on={...})` tie an approval to a tool name. When no tool has that name, LangChain raises no error: the pause does not happen and the tool runs (checked with langchain 1.7.0 and deepagents 0.7.53). Two common causes: a typo (`sendEmail` for `send_email`), or the Python function's name when the decorator gives it another one (`@tool("send")`). The finding blocks when the name written looks like one of the agent's tools that runs without approval. Otherwise it is a warning: an entry left behind after a tool was removed is harmless. The rule stays silent when the tool list could not be read in full, and when the name belongs to a tool of another agent in the project (a shared dictionary).
+
+**Fix**: Write the tool's exact name in `interrupt_on`, as the model calls it (`tool.name`), or remove the entry if the tool no longer exists.
+
+**For the product owner and the DPO**: An action the team believes needs approval goes out without anyone approving it.
 
 ## LGA301
 

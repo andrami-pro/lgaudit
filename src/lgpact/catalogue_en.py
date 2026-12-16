@@ -29,8 +29,11 @@ TEXTES: dict[str, dict[str, str]] = {
         "titre": "Part of the project not audited",
         "courte": "lgpact could not read this part of the agent: the absence of findings there proves nothing.",
         "longue": "lgpact models graphs built with `StateGraph`. It does not read the functional API "
-        "(`@entrypoint`, `@task`), the inside of prebuilt agents (`create_agent`, `create_react_agent`, "
-        "`create_deep_agent`), or a graph where no node could be resolved. A checkpointer received as a "
+        "(`@entrypoint`, `@task`) or a graph where no node could be resolved. In prebuilt agents "
+        "(`create_agent`, `create_react_agent`, `create_deep_agent`) it reads the tools, the human approval "
+        "and the checkpointer; “agent read in part” says what it missed: tools from another package or an "
+        "MCP server, the project's own middleware, a computed `interrupt_on`, and the data a persistent "
+        "checkpointer keeps. A checkpointer received as a "
         "parameter is traced back to where the project builds it (calls outside tests, a value returned by "
         "a project function, the parameter's annotation); when that trail ends, the “unidentified "
         "checkpointer” finding says that LGA301 and LGA302 could not apply to the graph. When the project "
@@ -132,9 +135,13 @@ TEXTES: dict[str, dict[str, str]] = {
         "the interrupt raises an error at run time, or the human approval can never resume. Subgraphs "
         "inherit the parent's checkpointer, and LangGraph Platform provides one: these cases are not "
         "reported. A checkpointer set after `compile()` (`agent.checkpointer = saver`) or passed through "
-        "`compile(**options)` counts too: when lgpact cannot identify it, it says so with LGA003.",
-        "correction": "Pass a checkpointer to `compile(checkpointer=...)` (PostgresSaver in production, "
-        "InMemorySaver in tests).",
+        "`compile(**options)` counts too: when lgpact cannot identify it, it says so with LGA003. A "
+        "prebuilt agent that asks for approval (`HumanInTheLoopMiddleware`, `interrupt_on`, a tool that "
+        "calls `interrupt()`) follows the same rule: the pause happens, then the resume fails (“Cannot use "
+        "Command(resume=...) without checkpointer”, langchain 1.7.0). A subagent run inside a tool or a "
+        "node inherits the checkpointer of the agent that calls it: it is not reported.",
+        "correction": "Pass a checkpointer to `compile(checkpointer=...)` or "
+        "`create_agent(checkpointer=...)` (PostgresSaver in production, InMemorySaver in tests).",
         "pour_po": "The human approval step planned in the flow cannot work as it stands.",
     },
     "LGA203": {
@@ -170,10 +177,27 @@ TEXTES: dict[str, dict[str, str]] = {
         "the calls that run the tool (`tools_by_name[name]`, `tool.invoke`, `ToolNode`): when the node "
         'filters by name (`if tool_call["name"] in hitl_tools`), the tool must reach its call after an '
         "`interrupt()` in the same pass, or after an approval node upstream. Whatever cannot be decided "
-        "comes out as LGA003 “tool not verified”.",
+        "comes out as LGA003 “tool not verified”. In a prebuilt agent, the approval is the `interrupt_on` "
+        "entry that carries the tool's name; a tool with a sensitive effect and no such entry is reported.",
         "correction": "Add an approval node with `interrupt()` before the action, at least when it is costly "
         "or sensitive, and remove any edge that reaches the action without going through it.",
         "pour_po": "The agent triggers a real action that no human can approve first.",
+    },
+    "LGA205": {
+        "titre": "Human approval set on a tool the agent does not have",
+        "courte": "`interrupt_on` names an unknown tool: the approval never fires.",
+        "longue": "`HumanInTheLoopMiddleware(interrupt_on={...})` and `create_deep_agent(interrupt_on={...})` "
+        "tie an approval to a tool name. When no tool has that name, LangChain raises no error: the pause "
+        "does not happen and the tool runs (checked with langchain 1.7.0 and deepagents 0.7.53). Two common "
+        "causes: a typo (`sendEmail` for `send_email`), or the Python function's name when the decorator "
+        'gives it another one (`@tool("send")`). The finding blocks when the name written looks like one of '
+        "the agent's tools that runs without approval. Otherwise it is a warning: an entry left behind "
+        "after a tool was removed is harmless. The rule stays silent when the tool list could not be read "
+        "in full, and when the name belongs to a tool of another agent in the project (a shared "
+        "dictionary).",
+        "correction": "Write the tool's exact name in `interrupt_on`, as the model calls it (`tool.name`), "
+        "or remove the entry if the tool no longer exists.",
+        "pour_po": "An action the team believes needs approval goes out without anyone approving it.",
     },
     # ------------------------------------------------------------------ personal data
     "LGA301": {

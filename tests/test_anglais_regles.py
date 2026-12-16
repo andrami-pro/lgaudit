@@ -13,6 +13,8 @@ import pytest
 from conftest import ecrire
 from essai.projet import GRAPHE as GRAPHE_OUTILS
 from essai.projet import HITL, assistant
+from test_agents_prefabriques import ENTETE as AGENTS
+from test_agents_prefabriques import HITL as VALIDATION
 from test_contrat_durci import CONTRAT, GRAPHE, SANS_PURGE, SAUTE, TRACES, agent, avec_appel
 
 from lgpact.config import charger
@@ -317,7 +319,9 @@ def test_lga605_et_lga601_du_contrat_en_anglais(auditer_):
 
 
 def test_non_audite_en_anglais(auditer_):
-    prefabrique = "from langgraph.prebuilt import create_react_agent\n\nb = create_react_agent('m', [])\n"
+    prefabrique = (
+        "from langgraph.prebuilt import create_react_agent\n\nb = create_react_agent('m', ailleurs)\n"
+    )
     fonctionnel = (
         "from langgraph.func import entrypoint, task\n\n@task\ndef t(x):\n    return x\n\n"
         "@entrypoint()\ndef flux(x):\n    return t(x)\n"
@@ -325,10 +329,27 @@ def test_non_audite_en_anglais(auditer_):
     _, constats = auditer_({"a.py": prefabrique, "b.py": fonctionnel})
     messages = sorted(c.message for c in de(constats, "LGA003"))
     assert messages == [
+        "Agent read in part: `b` (`create_react_agent`): some tools could not be tied to a function of the "
+        "project (`ailleurs`).",
         "LangGraph Functional API (`@task` t, `@entrypoint` flux): side effects, interrupts and the "
         "checkpointer of these functions are not read.",
-        "`create_react_agent(...)` builds a prebuilt agent: its tools, interrupts and checkpointer are not read.",
     ]
+    sans_francais(constats)
+
+
+def test_agents_prefabriques_en_anglais(auditer_):
+    code = (
+        'a = create_agent("m", [send_email], middleware=[HumanInTheLoopMiddleware(interrupt_on={"sendEmail": True}),'
+        " Maison()])\n"
+        'b = create_agent("m", [send_email], middleware=[HumanInTheLoopMiddleware(interrupt_on={"sendEmail": True})])\n'
+        f'c = create_agent("m", [send_email], {VALIDATION})\nd = create_agent("m", [send_email])\n'
+    )
+    _, constats = auditer_({"agent.py": AGENTS + code})
+    messages = {c.code: c.message for c in constats}
+    assert messages["LGA202"].startswith("Agent `c` pauses (`interrupt_on` (send_email))")
+    assert "its tool is named `send_email`" in messages["LGA205"]
+    assert messages["LGA204"].startswith("Agent `d` runs the tool `send_email`")
+    assert "the `Maison` middleware may ask for approval" in messages["LGA003"]
     sans_francais(constats)
 
 

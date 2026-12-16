@@ -111,8 +111,11 @@ REGLES: list[Regle] = [
         AVERTISSEMENT,
         "lgpact n'a pas pu lire cette partie de l'agent : l'absence de constat n'y prouve rien.",
         "lgpact modélise les graphes construits avec `StateGraph`. Il ne lit pas l'API fonctionnelle "
-        "(`@entrypoint`, `@task`), ni l'intérieur des agents préfabriqués (`create_agent`, "
-        "`create_react_agent`, `create_deep_agent`), ni un graphe dont aucun nœud n'a pu être résolu. Un "
+        "(`@entrypoint`, `@task`), ni un graphe dont aucun nœud n'a pu être résolu. Des agents préfabriqués "
+        "(`create_agent`, `create_react_agent`, `create_deep_agent`), il lit les outils, l'approbation "
+        "humaine et le checkpointer ; « agent lu en partie » dit ce qui lui a échappé : outils venus d'un "
+        "autre paquet ou d'un serveur MCP, middleware du projet, `interrupt_on` calculé, et les données que "
+        "garde un checkpointer persistant. Un "
         "checkpointer reçu en paramètre est suivi jusqu'à l'endroit où le projet le construit (appels hors "
         "tests, valeur rendue par une fonction du projet, annotation du paramètre) ; quand cette piste "
         "s'arrête, le constat « checkpointer non identifié » dit que LGA301 et LGA302 n'ont pas pu "
@@ -236,8 +239,12 @@ REGLES: list[Regle] = [
         "l'interruption lève une erreur à l'exécution, ou la validation humaine ne peut jamais reprendre. "
         "Les sous-graphes héritent du checkpointer du parent, et LangGraph Platform en fournit un : ces cas "
         "ne sont pas signalés. Un checkpointer posé après `compile()` (`agent.checkpointer = saver`) ou passé "
-        "par `compile(**options)` compte aussi : quand lgpact ne peut pas l'identifier, il le dit avec LGA003.",
-        "Passer un checkpointer à `compile(checkpointer=...)` (PostgresSaver en production, InMemorySaver en test).",
+        "par `compile(**options)` compte aussi : quand lgpact ne peut pas l'identifier, il le dit avec LGA003. "
+        "Un agent préfabriqué qui demande une validation (`HumanInTheLoopMiddleware`, `interrupt_on`, un "
+        "outil qui appelle `interrupt()`) suit la même règle : la pause a lieu, puis la reprise échoue "
+        "(« Cannot use Command(resume=...) without checkpointer », langchain 1.7.0). Un sous-agent exécuté "
+        "dans un outil ou un nœud hérite du checkpointer de l'agent qui l'appelle : il n'est pas signalé.",
+        "Passer un checkpointer à `compile(checkpointer=...)` ou à `create_agent(checkpointer=...)` (PostgresSaver en production, InMemorySaver en test).",
         "La validation humaine prévue dans le parcours ne peut pas fonctionner telle quelle.",
     ),
     Regle(
@@ -276,10 +283,30 @@ REGLES: list[Regle] = [
         "qui exécutent l'outil (`tools_by_name[nom]`, `tool.invoke`, `ToolNode`) : quand le nœud filtre "
         'par nom (`if tool_call["name"] in hitl_tools`), l\'outil doit atteindre son appel après un '
         "`interrupt()` du même passage, ou après un nœud d'approbation en amont. Ce qui ne se décide pas "
-        "sort en LGA003 « outil non vérifié ».",
+        "sort en LGA003 « outil non vérifié ». Dans un agent préfabriqué, la validation est l'entrée "
+        "d'`interrupt_on` qui porte le nom de l'outil ; un outil à effet sensible sans cette entrée est "
+        "signalé.",
         "Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou "
         "sensible, et retirer toute arête qui mène à l'action sans passer par lui.",
         "Une action réelle est déclenchée par l'agent sans qu'un humain puisse la valider.",
+    ),
+    Regle(
+        "LGA205",
+        "Validation humaine posée sur un outil que l'agent n'a pas",
+        AVERTISSEMENT,  # bloquant quand le nom vise à l'évidence un outil de l'agent (regles_agents)
+        "`interrupt_on` nomme un outil inconnu : la validation ne se déclenche jamais.",
+        "`HumanInTheLoopMiddleware(interrupt_on={...})` et `create_deep_agent(interrupt_on={...})` associent "
+        "une validation à un nom d'outil. Quand aucun outil ne porte ce nom, LangChain ne lève pas d'erreur : "
+        "la pause n'a pas lieu et l'outil s'exécute (vérifié avec langchain 1.7.0 et deepagents 0.7.53). Deux "
+        "causes courantes : une faute de frappe (`sendEmail` pour `send_email`), ou le nom de la fonction "
+        'Python quand le décorateur en donne un autre (`@tool("envoyer")`). Le constat bloque quand le nom '
+        "écrit ressemble à celui d'un outil de l'agent qui s'exécute sans validation. Sinon c'est un "
+        "avertissement : une entrée restée après le retrait d'un outil est sans danger. La règle se tait "
+        "quand la liste des outils n'a pas pu être lue en entier, et quand le nom est celui d'un outil d'un "
+        "autre agent du projet (dictionnaire commun).",
+        "Écrire dans `interrupt_on` le nom exact de l'outil, tel que le modèle l'appelle (`outil.name`), ou "
+        "retirer l'entrée si l'outil n'existe plus.",
+        "Une action que l'équipe croit soumise à validation part sans que personne ne la valide.",
     ),
     # ------------------------------------------------------------------ données personnelles
     Regle(

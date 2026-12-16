@@ -36,7 +36,7 @@ Les tests le voient rarement : ils démarrent des fils neufs, pas des fils mis e
 
 - **`lgpact diff`** compare la pull request à sa base. Il reconstruit les deux graphes depuis le code, sans l'exécuter, et ferme la porte (code 1) sur ce qui casse les fils en pause : nœud supprimé ou renommé, clé d'état renommée ou rétrécie, réducteur changé, effet de bord déplacé avant `interrupt()`. Seuls les constats **nouveaux** ferment la porte : la dette existante est signalée, pas bloquante.
 - **`lgpact migrate`** écrit la correction additive : garder l'ancien nom du nœud comme alias pour les fils en pause, avec une dérogation datée pour le retirer quand ils sont terminés. La troisième ligne de la sortie ci-dessus, c'est cette correction.
-- **`lgpact check`** audite tout un projet : rejeu, données personnelles dans les points de reprise et les traces, hygiène du graphe, versions vulnérables de `langchain*`/`langgraph*`. 30 règles déterministes à code stable (`LGA201`).
+- **`lgpact check`** audite tout un projet : rejeu, données personnelles dans les points de reprise et les traces, hygiène du graphe, versions vulnérables de `langchain*`/`langgraph*`. 31 règles déterministes à code stable (`LGA201`).
 - **Le contrat de l'agent** (`[contrat]` dans `lgpact.toml`) déclare les effets de bord que l'agent peut produire, ceux qui exigent une validation humaine ou une clé d'idempotence, les clés d'état qui portent des données personnelles et leur durée de conservation. lgpact confronte le code au contrat, et six skills pour agents de code l'écrivent et le tiennent à jour, à commencer par [la construction d'un nouvel agent](#construire-un-agent).
 
 <p align="center"><img src="docs/img/contrat.fr.svg" alt="Le contrat de l'agent au centre : construire, adopter et changer l'écrivent ; mesurer, la porte de CI et expliquer le lisent ou le font respecter" width="860"></p>
@@ -112,19 +112,19 @@ L'Action compare la PR à sa branche de base, écrit le rapport Markdown dans le
 
 ## Comment ça marche
 
-<p align="center"><img src="docs/img/fonctionnement.fr.svg" alt="Dépôt et révision de base, lecture statique de l'AST, modèle du graphe et contrat, 30 règles déterministes en 8 familles, porte avec code 0 ou 1, rapports" width="860"></p>
+<p align="center"><img src="docs/img/fonctionnement.fr.svg" alt="Dépôt et révision de base, lecture statique de l'AST, modèle du graphe et contrat, 31 règles déterministes en 8 familles, porte avec code 0 ou 1, rapports" width="860"></p>
 
 Rien de votre projet n'est exécuté. lgpact analyse les fichiers Python, reconstruit chaque `StateGraph` (nœuds, arêtes, clés d'état, réducteurs, interruptions, checkpointer), lit la révision de base avec `git archive` pour `diff`, applique les règles et rend un code de sortie exploitable par la CI (0 porte ouverte, 1 porte fermée, 2 erreur d'usage, 3 arrêt sans verdict). Aucun modèle ne participe à la porte : le même code donne le même résultat ([ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md)).
 
 Rapports : `terminal`, `markdown` (une partie technique, une partie pour le PO et le DPO, et un diagramme Mermaid de chaque graphe avec les nœuds concernés en couleur), `json` (schéma stable) et `sarif`.
 
 <details>
-<summary><b>Les 30 règles</b></summary>
+<summary><b>Les 31 règles</b></summary>
 
 | Famille | Règles | Bloquantes par défaut |
 |---|---|---|
 | Compatibilité (`diff`) | LGA101 nœud supprimé ou renommé · LGA102 clé d'état supprimée ou renommée · LGA103 type rétréci ou clé devenue obligatoire · LGA104 réducteur changé · LGA105 arête retirée vers un nœud qui interrompt | 101, 103, 104 · 102 pour un renommage |
-| Rejeu | LGA201 effet de bord avant `interrupt()` (ou dans la même boucle) · LGA202 interruption sans checkpointer · LGA203 effet de bord sans clé d'idempotence · LGA204 effet sensible sans validation humaine en amont | 201, 202 |
+| Rejeu | LGA201 effet de bord avant `interrupt()` (ou dans la même boucle) · LGA202 interruption sans checkpointer · LGA203 effet de bord sans clé d'idempotence · LGA204 effet sensible sans validation humaine en amont · LGA205 validation humaine posée sur un outil que l'agent n'a pas | 201, 202 · 205 quand le nom est celui d'un outil mal écrit |
 | Données personnelles | LGA301 donnée personnelle persistée sans purge · LGA302 checkpointer persistant sans rétention · LGA303 traces sans masquage · LGA304 résultat brut dans un journal · LGA305 donnée personnelle passée à `interrupt()` avec des traces actives | 301, 302 |
 | Hygiène du graphe | LGA401 cycle sans garde · LGA402 nœud inaccessible · LGA403 nœud sans chemin vers END · LGA404 arête conditionnelle sans `path_map` · LGA405 cycle sans `recursion_limit` | aucune |
 | Dépendances | LGA501 version `langchain*`/`langgraph*` avec un avis de sécurité | critiques seulement |
@@ -225,7 +225,8 @@ lgpact:
 
 lgpact sert surtout aux équipes qui font tourner des agents `StateGraph` avec `interrupt()` et un checkpointer persistant, quand les fils de validation durent plus longtemps qu'un déploiement. Ce qu'il ne fait pas :
 
-- **Il ne voit pas à l'intérieur** de `create_agent` / `create_react_agent` (ni de leur middleware), ni de l'API fonctionnelle (`@entrypoint`, `@task`). Il le dit avec LGA003 au lieu de donner un faux vert.
+- **Les agents préfabriqués sont lus en partie.** Dans `create_agent`, `create_react_agent` et `create_deep_agent`, lgpact vérifie les outils, la validation humaine (`interrupt_on`) et le checkpointer. Il ne lit pas vos propres middleware, les outils d'un serveur MCP ou d'un autre paquet, ni les données que l'agent garde, et `lgpact diff` ne compare pas ces agents.
+- **Il ne lit pas l'API fonctionnelle** (`@entrypoint`, `@task`). Dans les deux cas, LGA003 dit ce qui n'a pas été vérifié au lieu de donner un faux vert.
 - **Les effets de bord sont reconnus à leur nom** (HTTP, e-mail, requêtes, paiements, écritures, en français, en anglais et en espagnol), ou à la bibliothèque dont ils viennent (clients HTTP, bases SQL, Stripe, Twilio, Slack, AWS, GitHub, Jira, Notion). Un appel inconnu lui échappe ; le contrat permet de le déclarer.
 - **Un premier `check` sur un projet est bavard** : comptez quelques dizaines d'avertissements, surtout des rappels. En CI, utilisez `diff` : seuls les constats nouveaux ferment la porte.
 - Analyse statique : un graphe assemblé à partir de données d'exécution peut être incomplet. Aucun défaut n'est deviné à partir de ce qui n'est pas résolu : LGA003 le signale, et ferme la porte quand un fichier de l'agent n'a pas pu être lu ou quand `diff` ne retrouve plus les nœuds de la base. `--import` (sur demande, exécute votre code) comble les trous.

@@ -28,9 +28,9 @@ from langchain.agents import create_agent
 from langgraph.prebuilt import create_react_agent
 from deepagents import create_deep_agent
 
-a = create_agent("mistralai:mistral-small-latest", tools=[])
-b = create_react_agent("mistralai:mistral-small-latest", [])
-c = create_deep_agent(tools=[])
+a = create_agent("mistralai:mistral-small-latest", tools=ailleurs)
+b = create_react_agent("mistralai:mistral-small-latest", ailleurs)
+c = create_deep_agent(tools=ailleurs)
 """
 
 GRAPHE = """
