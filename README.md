@@ -226,7 +226,7 @@ lgpact:
 lgpact is most useful for teams running `StateGraph` agents with `interrupt()` and a persistent checkpointer, where approval threads outlive deployments. Be clear about what it does not do:
 
 - **It does not see inside** `create_agent` / `create_react_agent` (and their middleware) or the functional API (`@entrypoint`, `@task`). It says so with LGA003 instead of reporting a false green.
-- **Side effects are recognised by name** (HTTP, email, queries, payments, writes, in English and French). Calls it does not know are missed; the contract lets you declare them.
+- **Side effects are recognised by name** (HTTP, email, queries, payments, writes, in English, French and Spanish), or by the library they come from (HTTP clients, SQL databases, Stripe, Twilio, Slack, AWS, GitHub, Jira, Notion). Calls it does not know are missed; the contract lets you declare them.
 - **`check` on a project for the first time is noisy**: expect a few dozen warnings, mostly reminders. In CI, use `diff`: only new findings close the gate.
 - Static analysis: graphs assembled from runtime data can be incomplete. No defect is guessed from what cannot be resolved: LGA003 reports it, and closes the gate when an agent file could not be read or when `diff` can no longer find the base's nodes. `--import` (opt-in, runs your code) can fill the gaps.
 

@@ -50,6 +50,7 @@ def auditer(projet: Projet, config: Configuration) -> list[Constat]:
         constats += regles_donnees_graphe(g, projet, config)
         constats += regles_interruption_tracee(g, projet, config)
         constats += regles_hygiene(g, projet)
+    constats += regles_rejeu_outils(projet)
     constats += regles_donnees_projet(projet, config)
     constats += regles_presence(projet, config.contrat, config.source)
     constats += regles_contrat(projet, config)
@@ -124,6 +125,37 @@ def attend_approbation(e: EffetDeBord, contrat: Contrat | None) -> bool:
     if declare and declare.approbation is not None:
         return declare.approbation
     return e.reconnu
+
+
+def regles_rejeu_outils(projet: Projet) -> list[Constat]:
+    """LGA201 dans le corps d'un outil qui interrompt lui-même : `ToolNode` repart du début à la reprise."""
+    constats: list[Constat] = []
+    for outil in projet.outils.values():
+        rejoues = [e for e in outil.fonction.effets if e.sensible] if outil.fonction else []
+        if not rejoues:
+            continue
+        appels = ", ".join(
+            dict.fromkeys(f"`{e.appel}`" + (f" (via `{e.via}`)" if e.via else "") for e in rejoues)
+        )
+        categories = ", ".join(sorted({h.libelle_categorie(e.categorie) for e in rejoues}))
+        lignes = sorted({e.ligne for e in rejoues})
+        constats.append(
+            constat(
+                "LGA201",
+                t(
+                    f"L'outil `{outil.nom}` appelle {appels} ({categories}) avant son `interrupt()` : à la "
+                    "reprise, l'outil repart du début et ces appels sont rejoués.",
+                    f"Tool `{outil.nom}` calls {appels} ({categories}) before its `interrupt()`: on resume, "
+                    "the tool restarts from the top and these calls run again.",
+                ),
+                Endroit(rejoues[0].fichier, lignes[0], cle=outil.nom),
+                appels=[e.appel for e in rejoues],
+                lignes=lignes,
+                categorie=rejoues[0].categorie,
+                outil=outil.nom,
+            )
+        )
+    return constats
 
 
 def regles_rejeu(g: Graphe, contrat: Contrat | None = None) -> list[Constat]:

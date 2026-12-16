@@ -114,7 +114,12 @@ TEXTES: dict[str, dict[str, str]] = {
         "replayed, #7417). A LangGraph `@task` function is not replayed: its result is saved and read back on "
         "resume (checked with LangGraph 1.3.3), unless the interrupt is inside the task itself or `.func` is "
         "called directly. A call whose name suggests an effect is not reported when the whole function body "
-        "was read and only computes a value.",
+        "was read and only computes a value. A name that is too common (`create`, `post`, `commit`) counts "
+        "when the receiver comes from an HTTP client, a SQL database or a known service (Stripe, Twilio, "
+        "Slack, AWS, GitHub, Jira, Notion). A tool that interrupts by itself is checked too: `ToolNode` "
+        "restarts it from the top. A Stripe call with an `idempotency_key` that the resume computes again "
+        "unchanged is not reported; Stripe may forget a key once it is 24 hours old: after that, the "
+        "replayed call can pay again.",
         "correction": "Move the side effect after `interrupt()`, or into a separate node placed after the "
         "approval node, or put it in a `@task` function (`from langgraph.func import task`), or make it "
         "idempotent with a key stored in the state.",
