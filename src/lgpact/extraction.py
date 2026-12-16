@@ -20,6 +20,7 @@ from lgpact.modele import (
     END,
     INCONNU,
     START,
+    AgentPrefabrique,
     Arete,
     AreteConditionnelle,
     ChargeInterruption,
@@ -1030,7 +1031,7 @@ def cle_depliee(expr: ast.AST, cle: str, portee: Portee) -> ast.AST | None:
 CHAMPS_SANS_GRAPHE = {"state", "config", "settings", "context", "ctx"}  # `app.state.checkpointer = …`
 
 
-def checkpointers_affectes(graphes: list[Graphe], index: Index) -> None:
+def checkpointers_affectes(graphes: list[Graphe | AgentPrefabrique], index: Index) -> None:
     """`agent.checkpointer = saver` après `compile()` : le graphe a un checkpointer, posé ailleurs.
 
     Quand l'affectation nomme le graphe, sa valeur est classée. Sinon (`agent` sort d'un registre), elle

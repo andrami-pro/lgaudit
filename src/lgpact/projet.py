@@ -13,6 +13,7 @@ from pathlib import Path
 
 from lgpact import extraction
 from lgpact import heuristiques as h
+from lgpact.agents import lire_agents
 from lgpact.config import Configuration
 from lgpact.extraction import (
     FONCTIONS,
@@ -88,7 +89,7 @@ FOURNISSEURS = re.compile(r"^(langchain_(?!core)\w+|langchain\.chat_models|langc
 CONTEXTE_PURGE = re.compile(r"checkpoint|thread|saver|\bfils?\b|langgraph", re.IGNORECASE)
 DOSSIERS_EVALS = {"evals", "eval", "evaluation", "evaluations", "evaluators"}
 DEPENDANCES = ("pyproject.toml", "uv.lock", "poetry.lock", "Pipfile.lock", "pdm.lock")
-# Ce que lgpact ne modélise pas : l'API fonctionnelle et les agents préfabriqués (LGA003).
+# Ce que lgpact ne modélise pas : l'API fonctionnelle (LGA003). Les agents préfabriqués : lgpact.agents.
 PAQUETS_AGENTS = re.compile(r"^(langgraph|langchain|deepagents)(\b|_)")
 DECORATEURS_FONCTIONNELS = {"entrypoint", "task"}
 IMPORT_AGENTS = re.compile(r"^\s*(?:from|import)\s+(?:langgraph|langchain|deepagents)(?:\b|_)", re.MULTILINE)
@@ -225,7 +226,6 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
         if "StateGraph" not in module.source:
             continue
         projet.graphes.extend(extraire_graphes(module, index))
-    checkpointers_affectes(projet.graphes, index)
     suite = config.contrat.evaluation.suite.removeprefix("./").rstrip("/") if config.contrat else ""
     projet.environnements_evaluation = {
         m.chemin for m in modules if est_environnement_evaluation(m.chemin, suite)
@@ -239,6 +239,10 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
             portee = Portee(d.module, "<module>", d.module.arbre.body)
             fonction = analyser_fonction(d.definition, d.module, portee, index, nom=d.nom)
         projet.outils.setdefault(d.nom, Outil(d.nom, d.module.chemin, d.ligne, d.variable, fonction))
+
+    # ---------------------------------------------------------------- agents préfabriqués
+    lire_agents(projet, index, AGENTS_PREFABRIQUES, PAQUETS_AGENTS)
+    checkpointers_affectes([*projet.graphes, *projet.agents], index)
 
     # ---------------------------------------------------------------- plateforme LangGraph
     # Les graphes déclarés dans langgraph.json reçoivent le checkpointer Postgres de la plateforme.
@@ -261,7 +265,7 @@ def lire_projet(racine: Path, config: Configuration) -> Projet:
         for cible in (donnees.get("graphs") or {}).values():
             chemin = cible.get("path", "") if isinstance(cible, dict) else str(cible)
             declares.add(chemin.split(":")[0].removeprefix("./"))
-        for g in projet.graphes:
+        for g in [*projet.graphes, *projet.agents]:
             if g.compile and g.checkpointer.genre == "absent" and g.fichier in declares:
                 g.checkpointer.genre = "plateforme"
 
@@ -511,7 +515,6 @@ def _importe_de_agents(module, nom_pointe: str) -> bool:
 
 def _non_modelises(module, projet: Projet) -> None:
     fonctionnels: list[tuple[int, str]] = []
-    dans_add_node: set[int] = set()
     for noeud in ast.walk(module.arbre):
         if isinstance(noeud, ast.FunctionDef | ast.AsyncFunctionDef):
             for decorateur in noeud.decorator_list:
@@ -521,27 +524,6 @@ def _non_modelises(module, projet: Projet) -> None:
                     continue  # `@task` appelée par un nœud : ses effets ont été lus avec lui
                 if nom.split(".")[-1] in DECORATEURS_FONCTIONNELS and _importe_de_agents(module, nom):
                     fonctionnels.append((noeud.lineno, f"`@{nom.split('.')[-1]}` {noeud.name}"))
-        elif isinstance(noeud, ast.Call):
-            nom = texte(noeud.func)
-            if nom.split(".")[-1] == "add_node":
-                # Un agent préfabriqué posé comme nœud d'un StateGraph est déjà lu comme sous-graphe.
-                dans_add_node.update(id(a) for a in [*noeud.args, *(kw.value for kw in noeud.keywords)])
-    for noeud in ast.walk(module.arbre):
-        if not isinstance(noeud, ast.Call) or id(noeud) in dans_add_node:
-            continue
-        nom = texte(noeud.func)
-        if nom.split(".")[-1] in AGENTS_PREFABRIQUES and _importe_de_agents(module, nom):
-            projet.non_modelises.append(
-                (
-                    Endroit(module.chemin, noeud.lineno),
-                    t(
-                        f"`{nom.split('.')[-1]}(...)` construit un agent préfabriqué : ses outils, ses "
-                        "interruptions et son checkpointer ne sont pas lus.",
-                        f"`{nom.split('.')[-1]}(...)` builds a prebuilt agent: its tools, interrupts and "
-                        "checkpointer are not read.",
-                    ),
-                )
-            )
     if fonctionnels:
         fonctionnels.sort()
         projet.non_modelises.append(

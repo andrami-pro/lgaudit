@@ -26,6 +26,7 @@ from lgpact.regles import (
     noeuds_sans_approbation,
     regles_non_audite,
 )
+from lgpact.regles_agents import agents_lus_en_partie, validations_de_l_outil
 
 OBSERVE = "observé dans le code"
 A_CONFIRMER = "à confirmer par l'équipe"
@@ -154,7 +155,7 @@ def observer(projet: Projet, config: Configuration) -> Observation:
                 )
             )
     obs.outils = observer_outils(projet, config, obs)
-    for c in regles_non_audite(projet):
+    for c in [*regles_non_audite(projet), *agents_lus_en_partie(projet)]:
         obs.non_lus.append(f"{c.endroit.texte()} · {c.message} (LGA003)")
     obs.non_lus = list(dict.fromkeys(obs.non_lus))
     return obs
@@ -174,10 +175,11 @@ def observer_outils(projet: Projet, config: Configuration, obs: Observation) -> 
             distincts.setdefault(appel_contrat(e.appel), e)
         certains = [x for x in sites if x.site.possible(nom) is True]
         possibles = [x for x in sites if x.site.possible(nom) is None]
-        verdicts = [approbation_de_l_execution(x) for x in certains]
+        par_agents = validations_de_l_outil(projet, nom)
+        verdicts = [approbation_de_l_execution(x) for x in certains] + [v for _, v in par_agents]
         if any(v is False for v in verdicts):
             approuve: bool | None = False
-        elif not certains or any(v is None for v in verdicts):
+        elif not verdicts or any(v is None for v in verdicts):
             approuve = None
         else:
             # Un appel dont l'outil n'a pas pu être identifié, et sans validation : on ne conclut pas.
@@ -189,7 +191,7 @@ def observer_outils(projet: Projet, config: Configuration, obs: Observation) -> 
                 outil.fichier,
                 outil.ligne,
                 list(distincts.values()),
-                sorted({x.noeud for x in certains}),
+                sorted({x.noeud for x in certains} | {qui for qui, _ in par_agents}),
                 approuve,
                 cle_visible=bool(
                     fonction and (fonction.idempotence or all(e.cle == "passee" for e in effets))
@@ -378,7 +380,7 @@ def proposer(projet: Projet, config: Configuration, prefixe: str = "") -> str:
         ),
         t("# l'équipe ne l'a pas décommentée.", "# uncomments it."),
     ]
-    if not projet.graphes:
+    if not projet.graphes and not projet.agents:
         s.append("#")
         s.append(
             t(

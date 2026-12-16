@@ -241,6 +241,59 @@ class Graphe:
 
 
 @dataclass
+class SousAgent:
+    """Les outils d'un agent préfabriqué et l'approbation qui les couvre."""
+
+    nom: str
+    fichier: str
+    ligne: int
+    outils: dict[str, Outil] = field(default_factory=dict)  # par nom, tel que le modèle les appelle
+    outils_complets: bool = True  # faux : au moins un outil n'a pas pu être lu
+    outils_internes: set[str] = field(default_factory=set)  # ajoutés par la fabrique ou un middleware connu
+    approbations: dict[str, bool] = field(
+        default_factory=dict
+    )  # `interrupt_on` : outil -> validation demandée
+    approbations_lues: bool = True
+    non_lu: list[str] = field(default_factory=list)  # ce qui n'a pas pu être lu, en clair
+
+
+@dataclass
+class AgentPrefabrique(SousAgent):
+    """Un agent construit par `create_agent`, `create_react_agent` ou `create_deep_agent`."""
+
+    fabrique: str = ""
+    compile_nom: str = ""  # la variable qui reçoit l'agent
+    checkpointer: Checkpointer = field(default_factory=lambda: Checkpointer("absent"))
+    pauses_statiques: list[str] = field(
+        default_factory=list
+    )  # interrupt_before, interrupt_after, permissions
+    sous_agents: list[SousAgent] = field(default_factory=list)  # `subagents=` de deepagents
+    sous_agents_lus: bool = True
+    usage: str = "seul"  # « delegue » : exécuté par un autre agent, dont il hérite le checkpointer
+    dans_add_node: bool = False
+    compile: bool = True  # la fabrique compile toujours : mêmes champs que Graphe pour le checkpointer
+
+    @property
+    def compile_ligne(self) -> int:
+        return self.ligne
+
+    @property
+    def pauses(self) -> list[str]:
+        """Ce qui met l'agent en pause, tel qu'on l'écrit dans un constat."""
+        motifs = [f"`{p}`" for p in self.pauses_statiques]
+        for porteur in [self, *self.sous_agents]:
+            connus = set(porteur.outils) | porteur.outils_internes
+            for nom, demande in porteur.approbations.items():
+                # Un nom que l'agent n'a pas ne le met jamais en pause (LGA205).
+                if demande and (nom in connus or not porteur.outils_complets):
+                    motifs.append(f"`interrupt_on` ({nom})")
+            for nom, outil in porteur.outils.items():
+                if outil.fonction and outil.fonction.interruptions:
+                    motifs.append(f"`interrupt()` ({nom})")
+        return list(dict.fromkeys(motifs))
+
+
+@dataclass
 class Illisible:
     """Un fichier Python que lgpact n'a pas pu lire (hors tests)."""
 
@@ -261,6 +314,7 @@ class Fichier:
 class Projet:
     racine: str
     graphes: list[Graphe] = field(default_factory=list)
+    agents: list[AgentPrefabrique] = field(default_factory=list)  # create_agent, create_react_agent…
     fichiers_python: list[str] = field(default_factory=list)
     illisibles: list[Illisible] = field(default_factory=list)
     # Signaux transverses

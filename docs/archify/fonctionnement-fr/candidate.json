@@ -747,7 +747,7 @@
       "id": "engine",
       "type": "backend",
       "label": "Moteur d'audit",
-      "sublabel": "30 règles, aucun LLM",
+      "sublabel": "31 règles, aucun LLM",
       "tag": "même code, même résultat",
       "emphasis": true,
       "pos": [
@@ -824,7 +824,7 @@
   "boundaries": [
     {
       "kind": "security-group",
-      "label": "30 règles déterministes · 8 familles",
+      "label": "31 règles déterministes · 8 familles",
       "wraps": [
         "compat",
         "replay",

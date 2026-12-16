@@ -38,6 +38,7 @@ def test_catalogue_complet():
             202,
             203,
             204,
+            205,
             301,
             302,
             303,
@@ -59,7 +60,7 @@ def test_catalogue_complet():
         )
     ]
     attendus += ["LGA001", "LGA002", "LGA003"]
-    assert all(c in codes_ for c in attendus) and len(attendus) == 30 == len(codes_)
+    assert all(c in codes_ for c in attendus) and len(attendus) == 31 == len(codes_)
     assert len(set(codes_)) == len(codes_)
     for r in REGLES:
         assert r.titre and r.courte and r.longue and r.correction and r.pour_po
