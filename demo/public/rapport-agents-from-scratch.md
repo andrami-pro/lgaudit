@@ -4,10 +4,10 @@
 |---|---|
 | Projet | `agents-from-scratch` |
 | Révision | `603fc7a` |
-| Date | 2026-12-14 23:59 CET |
+| Date | 2026-12-16 15:20 CET |
 | Type | audit |
-| Porte | **fermée** : 7 bloquant(s), 27 avertissement(s), 0 dérogation(s) |
-| Outil | lgpact 0.1.0, règles déterministes, code lu sans être exécuté |
+| Porte | **fermée** : 7 constat(s) bloquant(s), 33 avertissement(s), 0 dérogation(s) |
+| Outil | lgpact 0.2.4, règles déterministes, code lu sans être exécuté |
 
 ## En bref
 
@@ -15,7 +15,7 @@
 |---|---:|---:|---:|
 | compatibilité | 0 | 0 | 0 |
 | rejeu | 3 | 9 | 0 |
-| données personnelles | 3 | 1 | 0 |
+| données personnelles | 3 | 7 | 0 |
 | hygiène du graphe | 0 | 9 | 0 |
 | dépendances | 1 | 7 | 0 |
 | présence | 0 | 1 | 0 |
@@ -31,21 +31,21 @@ Graphes lus : 10 · fichiers Python : 33
 - **Endroit** : `src/email_assistant/email_assistant_hitl.py:199 · graphe agent_builder · nœud interrupt_handler`
 - **Constat** : Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués.
 - **Pourquoi** : À la reprise, le nœud repart du début : cet effet de bord sera répété.
-- **Correction** : Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le rendre idempotent avec une clé enregistrée dans l'état.
+- **Correction** : Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le mettre dans une fonction `@task` (`from langgraph.func import task`), ou le rendre idempotent avec une clé enregistrée dans l'état.
 
 #### LGA201 · Effet de bord avant interrupt()
 
 - **Endroit** : `src/email_assistant/email_assistant_hitl_memory.py:269 · graphe agent_builder · nœud interrupt_handler`
 - **Constat** : Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués.
 - **Pourquoi** : À la reprise, le nœud repart du début : cet effet de bord sera répété.
-- **Correction** : Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le rendre idempotent avec une clé enregistrée dans l'état.
+- **Correction** : Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le mettre dans une fonction `@task` (`from langgraph.func import task`), ou le rendre idempotent avec une clé enregistrée dans l'état.
 
 #### LGA201 · Effet de bord avant interrupt()
 
 - **Endroit** : `src/email_assistant/email_assistant_hitl_memory_gmail.py:270 · graphe agent_builder · nœud interrupt_handler`
 - **Constat** : Le nœud « interrupt_handler » appelle `tool.invoke` (outil) avant `interrupt()` ou dans la même boucle : à la reprise, le nœud repart du début et ces appels sont rejoués.
 - **Pourquoi** : À la reprise, le nœud repart du début : cet effet de bord sera répété.
-- **Correction** : Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le rendre idempotent avec une clé enregistrée dans l'état.
+- **Correction** : Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, ou le mettre dans une fonction `@task` (`from langgraph.func import task`), ou le rendre idempotent avec une clé enregistrée dans l'état.
 
 #### LGA301 · Donnée personnelle persistée sans purge
 
@@ -75,77 +75,119 @@ Graphes lus : 10 · fichiers Python : 33
 - **Pourquoi** : Une version de `langchain*` / `langgraph*` est touchée par un avis de sécurité connu.
 - **Correction** : Mettre à jour vers une version corrigée (`fix_versions` du constat).
 
-### Avertissements (27)
+### Avertissements (33)
 
 #### LGA203 · Effet de bord sans clé d'idempotence
 
 - **Endroit** : `src/email_assistant/cron.py:53 · graphe graph · nœud ingest_emails`
-- **Constat** : Le nœud « ingest_emails » a un effet de bord (`client.runs.delete`, ecriture) sans clé d'idempotence visible.
+- **Constat** : Le nœud « ingest_emails » a un effet de bord (`client.runs.delete` via `fetch_and_process_emails`, ecriture) sans clé d'idempotence passée à l'appel.
 - **Pourquoi** : Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.
-- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.
+- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.
 
 #### LGA203 · Effet de bord sans clé d'idempotence
 
 - **Endroit** : `src/email_assistant/email_assistant.py:55 · graphe agent_builder · nœud environment`
-- **Constat** : Le nœud « environment » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.
+- **Constat** : Le nœud « environment » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence passée à l'appel.
 - **Pourquoi** : Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.
-- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.
+- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.
 
 #### LGA203 · Effet de bord sans clé d'idempotence
 
 - **Endroit** : `src/email_assistant/email_assistant_hitl.py:199 · graphe agent_builder · nœud interrupt_handler`
-- **Constat** : Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.
+- **Constat** : Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence passée à l'appel.
 - **Pourquoi** : Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.
-- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.
+- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.
 
 #### LGA203 · Effet de bord sans clé d'idempotence
 
 - **Endroit** : `src/email_assistant/email_assistant_hitl_memory.py:269 · graphe agent_builder · nœud interrupt_handler`
-- **Constat** : Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.
+- **Constat** : Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence passée à l'appel.
 - **Pourquoi** : Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.
-- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.
+- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.
 
 #### LGA203 · Effet de bord sans clé d'idempotence
 
 - **Endroit** : `src/email_assistant/email_assistant_hitl_memory_gmail.py:270 · graphe agent_builder · nœud interrupt_handler`
-- **Constat** : Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence visible.
+- **Constat** : Le nœud « interrupt_handler » a un effet de bord (`tool.invoke`, outil) sans clé d'idempotence passée à l'appel.
 - **Pourquoi** : Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.
-- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.
+- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.
 
 #### LGA203 · Effet de bord sans clé d'idempotence
 
 - **Endroit** : `src/email_assistant/email_assistant_hitl_memory_gmail.py:475 · graphe agent_builder · nœud mark_as_read_node`
-- **Constat** : Le nœud « mark_as_read_node » a un effet de bord (`service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute`, ecriture) sans clé d'idempotence visible.
+- **Constat** : Le nœud « mark_as_read_node » a un effet de bord (`service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute` via `mark_as_read`, ecriture) sans clé d'idempotence passée à l'appel.
 - **Pourquoi** : Si le nœud est rejoué (reprise, nouvelle tentative), l'effet se répète.
-- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape), la passer au service appelé ou vérifier dans l'état que l'action n'a pas déjà eu lieu.
+- **Correction** : Calculer une clé d'idempotence (par exemple à partir du thread_id et de l'étape) et la passer au service appelé, dans l'appel lui-même, ou tester dans l'état que l'action n'a pas déjà eu lieu.
 
 #### LGA204 · Effet de bord sensible sans approbation humaine
 
 - **Endroit** : `src/email_assistant/cron.py:53 · graphe graph · nœud ingest_emails`
 - **Constat** : Le nœud « ingest_emails » déclenche `client.runs.delete` (ecriture) sans nœud d'approbation humaine sur tous les chemins qui y mènent.
 - **Pourquoi** : Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.
-- **Correction** : Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible.
+- **Correction** : Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible, et retirer toute arête qui mène à l'action sans passer par lui.
 
 #### LGA204 · Effet de bord sensible sans approbation humaine
 
 - **Endroit** : `src/email_assistant/email_assistant.py:55 · graphe agent_builder · nœud environment`
 - **Constat** : Le nœud « environment » déclenche `tool.invoke` (outil) sans nœud d'approbation humaine sur tous les chemins qui y mènent.
 - **Pourquoi** : Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.
-- **Correction** : Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible.
+- **Correction** : Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible, et retirer toute arête qui mène à l'action sans passer par lui.
 
 #### LGA204 · Effet de bord sensible sans approbation humaine
 
 - **Endroit** : `src/email_assistant/email_assistant_hitl_memory_gmail.py:475 · graphe agent_builder · nœud mark_as_read_node`
 - **Constat** : Le nœud « mark_as_read_node » déclenche `service.users().messages().modify(userId='me', id=message_id, body={'removeLabelIds': ['UNREAD']}).execute` (ecriture) sans nœud d'approbation humaine sur tous les chemins qui y mènent.
 - **Pourquoi** : Une exécution de requête, un envoi ou une écriture a lieu sans validation humaine en amont.
-- **Correction** : Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible.
+- **Correction** : Ajouter un nœud d'approbation avec `interrupt()` avant l'action, au moins quand elle est coûteuse ou sensible, et retirer toute arête qui mène à l'action sans passer par lui.
 
 #### LGA303 · Traces sans masquage
 
 - **Endroit** : `.env.example:2`
 - **Constat** : Des traces sont activées ou prévues (LANGSMITH_TRACING, LANGSMITH_API_KEY, LANGCHAIN_TRACING_V2) sans masquage des entrées et sorties.
 - **Pourquoi** : Les traces envoient le contenu des entrées et sorties sans masquage.
-- **Correction** : Activer le masquage (`LANGSMITH_HIDE_INPUTS` / `LANGSMITH_HIDE_OUTPUTS`, anonymiseur, `mask=` de Langfuse) ou n'envoyer que des métadonnées.
+- **Correction** : Activer le masquage (`LANGSMITH_HIDE_INPUTS` / `LANGSMITH_HIDE_OUTPUTS`, anonymiseur, `mask=` de Langfuse) ou n'envoyer que des métadonnées. Masquer les entrées et les sorties ne suffit pas : le champ d'erreur n'est pas couvert, et c'est là que part la valeur passée à `interrupt()` (LGA305). Écrire un test qui intercepte l'envoi réel et y cherche une donnée personnelle connue.
+
+#### LGA305 · Donnée personnelle passée à interrupt() avec des traces actives
+
+- **Endroit** : `src/email_assistant/email_assistant_hitl.py:132 · graphe overall_workflow · nœud triage_interrupt_handler`
+- **Constat** : Le nœud « triage_interrupt_handler » passe « email_markdown », « email_thread », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.
+- **Pourquoi** : La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.
+- **Correction** : Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.
+
+#### LGA305 · Donnée personnelle passée à interrupt() avec des traces actives
+
+- **Endroit** : `src/email_assistant/email_assistant_hitl.py:248 · graphe agent_builder · nœud interrupt_handler`
+- **Constat** : Le nœud « interrupt_handler » passe « original_email_markdown », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.
+- **Pourquoi** : La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.
+- **Correction** : Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.
+
+#### LGA305 · Donnée personnelle passée à interrupt() avec des traces actives
+
+- **Endroit** : `src/email_assistant/email_assistant_hitl_memory.py:186 · graphe overall_workflow · nœud triage_interrupt_handler`
+- **Constat** : Le nœud « triage_interrupt_handler » passe « email_markdown », « email_thread », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.
+- **Pourquoi** : La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.
+- **Correction** : Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.
+
+#### LGA305 · Donnée personnelle passée à interrupt() avec des traces actives
+
+- **Endroit** : `src/email_assistant/email_assistant_hitl_memory.py:318 · graphe agent_builder · nœud interrupt_handler`
+- **Constat** : Le nœud « interrupt_handler » passe « original_email_markdown », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.
+- **Pourquoi** : La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.
+- **Correction** : Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.
+
+#### LGA305 · Donnée personnelle passée à interrupt() avec des traces actives
+
+- **Endroit** : `src/email_assistant/email_assistant_hitl_memory_gmail.py:187 · graphe overall_workflow · nœud triage_interrupt_handler`
+- **Constat** : Le nœud « triage_interrupt_handler » passe « email_markdown », « email_id », « email_thread », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.
+- **Pourquoi** : La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.
+- **Correction** : Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.
+
+#### LGA305 · Donnée personnelle passée à interrupt() avec des traces actives
+
+- **Endroit** : `src/email_assistant/email_assistant_hitl_memory_gmail.py:319 · graphe agent_builder · nœud interrupt_handler`
+- **Constat** : Le nœud « interrupt_handler » passe « original_email_markdown », « email_input » (par la variable `request`) à `interrupt()` : la valeur part dans le champ d'erreur des traces (LANGSMITH_TRACING), que le masquage des entrées et des sorties ne couvre pas.
+- **Pourquoi** : La valeur passée à `interrupt()` part dans le champ d'erreur des traces, hors du masquage.
+- **Correction** : Ne passer à `interrupt()` qu'un identifiant et ce que le valideur doit lire sans donnée de personne (l'interface relit le reste dans l'état, par `get_state`), ou masquer le champ d'erreur : `Client(anonymizer=...)` côté LangSmith, ou un traceur dont `_get_stacktrace` ne rend que le type de l'erreur et la pile (méthode interne de langchain-core, à surveiller à chaque montée de version). Dans tous les cas, écrire un test qui intercepte l'envoi réel (la requête HTTP du client de traces), fait passer un fil par l'interruption et vérifie qu'aucune donnée personnelle connue ne figure dans ce qui part.
 
 #### LGA401 · Cycle sans compteur ni garde
 
@@ -282,6 +324,7 @@ Cette partie résume les risques sans jargon. Chaque point renvoie à un code de
 - Des données personnelles sont conservées dans les sauvegardes de conversation sans durée limite (RGPD). (LGA301, 2 endroit(s))
 - Les conversations sont sauvegardées sans date d'effacement prévue (RGPD : durée de conservation). (LGA302, 1 endroit(s))
 - Les outils de suivi reçoivent le contenu des échanges, données personnelles comprises. (LGA303, 1 endroit(s))
+- La demande de validation envoyée à l'humain est copiée, en clair, dans l'outil de suivi, même quand le masquage est activé. (LGA305, 6 endroit(s))
 - Ces règles lisent les noms de clés, la persistance et la configuration des traces ; elles ne remplacent pas une analyse d'impact (AIPD) ni la revue du registre de traitements.
 
 ### Contrôle humain, qualité et traçabilité
@@ -394,6 +437,7 @@ flowchart TD
     n_triage_interrupt_handler -.->|"Command"| n___end__
     classDef bloquant fill:#fde2e1,stroke:#b42318,stroke-width:3px,color:#000
     classDef avertissement fill:#fff4d6,stroke:#b54708,stroke-width:2px,color:#000
+    class n_triage_interrupt_handler avertissement
 ```
 
 ### agent_builder
@@ -436,6 +480,7 @@ flowchart TD
     n_triage_interrupt_handler -.->|"Command"| n___end__
     classDef bloquant fill:#fde2e1,stroke:#b42318,stroke-width:3px,color:#000
     classDef avertissement fill:#fff4d6,stroke:#b54708,stroke-width:2px,color:#000
+    class n_triage_interrupt_handler avertissement
 ```
 
 ### agent_builder
@@ -484,6 +529,7 @@ flowchart TD
     classDef bloquant fill:#fde2e1,stroke:#b42318,stroke-width:3px,color:#000
     classDef avertissement fill:#fff4d6,stroke:#b54708,stroke-width:2px,color:#000
     class n_mark_as_read_node avertissement
+    class n_triage_interrupt_handler avertissement
 ```
 
 ### workflow
@@ -506,5 +552,5 @@ flowchart TD
 
 ## Limites de cet audit
 
-- Le code est lu sans être exécuté (ADR 0003) : un graphe construit de façon très dynamique peut être incomplet. Ce qui n'est pas résolu est marqué inconnu et ne produit jamais de constat bloquant.
+- Le code est lu sans être exécuté (ADR 0003) : un graphe construit de façon très dynamique peut être incomplet. Aucun défaut n'est deviné à partir de ce qui n'est pas résolu ; ce qui n'a pas été lu est listé ci-dessous (LGA003).
 - Les effets de bord et les données personnelles sont repérés par leur nom dans le code.
