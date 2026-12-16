@@ -50,6 +50,7 @@ class EffetDeBord:
     declare: str = ""  # l'`appel` du contrat auquel il correspond, s'il est déclaré
     cle: str = ""  # clé d'idempotence passée à l'appel : « passee », « nulle » (None ou vide) ou ""
     cle_texte: str = ""  # comment la clé est écrite dans l'appel
+    tache: bool = False  # dans un `@task` de LangGraph : la reprise du nœud ne le rejoue pas
     execution: ExecutionOutil | None = None  # `tool.invoke(...)` : les outils que cet appel peut exécuter
 
     @property
@@ -203,6 +204,7 @@ class Graphe:
     conditionnelles: list[AreteConditionnelle] = field(default_factory=list)
     compile: bool = False
     compile_ligne: int = 0
+    compile_nom: str = ""  # la variable qui reçoit le graphe compilé
     checkpointer: Checkpointer = field(default_factory=lambda: Checkpointer("absent"))
     interrupt_before: list[str] = field(default_factory=list)
     interrupt_after: list[str] = field(default_factory=list)

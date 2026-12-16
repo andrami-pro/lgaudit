@@ -213,9 +213,13 @@ REGLES: list[Regle] = [
         "Quand un humain répond à `interrupt()`, LangGraph réexécute le nœud depuis sa première ligne. Tout ce "
         "qui est placé avant l'interruption est rejoué : un paiement, un envoi, une écriture ou une requête "
         "facturée se produit deux fois (cas reproduit de double paiement, issue langgraph #9185 ; appels d'outils "
-        "longs rejoués, #7417).",
+        "longs rejoués, #7417). Une fonction `@task` de LangGraph n'est pas rejouée : son résultat est "
+        "enregistré, et la reprise le relit (vérifié avec LangGraph 1.3.3), sauf si l'interruption est dans la "
+        "tâche elle-même ou si `.func` est appelée directement. Un appel dont le nom évoque un effet n'est pas "
+        "signalé quand tout le corps de la fonction a été lu et ne fait que calculer.",
         "Déplacer l'effet de bord après `interrupt()`, ou dans un nœud séparé placé après le nœud d'approbation, "
-        "ou le rendre idempotent avec une clé enregistrée dans l'état.",
+        "ou le mettre dans une fonction `@task` (`from langgraph.func import task`), ou le rendre idempotent "
+        "avec une clé enregistrée dans l'état.",
         "Une action réelle (paiement, envoi, requête facturée) peut être exécutée deux fois quand un humain valide.",
     ),
     Regle(
@@ -226,7 +230,8 @@ REGLES: list[Regle] = [
         "Pour mettre un fil en pause, LangGraph doit sauvegarder son état. Sans `checkpointer` au `compile`, "
         "l'interruption lève une erreur à l'exécution, ou la validation humaine ne peut jamais reprendre. "
         "Les sous-graphes héritent du checkpointer du parent, et LangGraph Platform en fournit un : ces cas "
-        "ne sont pas signalés.",
+        "ne sont pas signalés. Un checkpointer posé après `compile()` (`agent.checkpointer = saver`) ou passé "
+        "par `compile(**options)` compte aussi : quand lgpact ne peut pas l'identifier, il le dit avec LGA003.",
         "Passer un checkpointer à `compile(checkpointer=...)` (PostgresSaver en production, InMemorySaver en test).",
         "La validation humaine prévue dans le parcours ne peut pas fonctionner telle quelle.",
     ),
