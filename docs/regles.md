@@ -14,6 +14,7 @@ Gravité par défaut : *bloquant* ferme la porte, *avertissement* la laisse ouve
 | [LGA103](#lga103) | compatibilité | bloquant | Type de clé rétréci ou clé devenue obligatoire *(comparaison)* |
 | [LGA104](#lga104) | compatibilité | bloquant | Réducteur ajouté, retiré ou changé *(comparaison)* |
 | [LGA105](#lga105) | compatibilité | avertissement | Arête retirée vers un nœud qui interrompt *(comparaison)* |
+| [LGA106](#lga106) | compatibilité | bloquant | Fils en cours sur un nœud que cette version n'a pas *(comparaison)* |
 | [LGA201](#lga201) | rejeu | bloquant | Effet de bord avant interrupt() |
 | [LGA202](#lga202) | rejeu | bloquant | Interruption sans checkpointer |
 | [LGA203](#lga203) | rejeu | avertissement | Effet de bord sans clé d'idempotence |
@@ -133,6 +134,18 @@ Retirer une arête qui menait à un nœud contenant une interruption change le p
 **Correction** : Vérifier que la validation humaine reste sur tous les chemins qui en ont besoin.
 
 **Pour le PO et le DPO** : Une étape de validation humaine n'est peut-être plus sur le chemin de certaines demandes.
+
+## LGA106
+
+**Fils en cours sur un nœud que cette version n'a pas** · famille compatibilité · gravité par défaut : bloquant · seulement dans `lgpact diff`
+
+Le checkpointer contient en ce moment des fils qui attendent ce nœud.
+
+Cette règle ne s'applique que si `lgpact diff --threads` reçoit la base du checkpointer. LGA101 dit qu'un changement peut perdre des fils ; celle-ci les compte. Avec LangGraph 1.3.3, un fil repris alors que son nœud n'existe plus se termine sans erreur et sans exécuter l'étape. Il n'est pas effacé : son point de reprise reste dans la base, et il repart si un nœud de ce nom revient et si la réponse humaine est donnée de nouveau. Exception : pour un nœud de sous-graphe, le graphe appelant continue sans lui et l'étape est perdue pour de bon. La règle avertit donc aussi pour les fils qui attendent un nœud absent des deux versions : un déploiement précédent les a déjà bloqués. Une dérogation posée sur LGA101 ne couvre pas LGA106. Seuls des comptes par nœud sont lus, jamais le contenu des conversations (ADR 0005).
+
+**Correction** : Garder l'ancien nœud jusqu'à ce que ces fils soient terminés (`lgpact migrate --base REF` écrit le fragment), ou attendre qu'ils le soient avant de déployer.
+
+**Pour le PO et le DPO** : Des demandes en cours, comptées dans la base, seront bloquées si cette version est mise en production.
 
 ## LGA201
 

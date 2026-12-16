@@ -47,8 +47,9 @@ lgpact closes the gate on it (LGA205, human approval set on a tool the agent doe
 ## What lgpact does
 
 - **`lgpact diff`** compares the pull request with its base. It rebuilds both graphs from source, without running your code, and closes the gate (exit 1) on what breaks paused threads: a node removed or renamed, a state key renamed or narrowed, a reducer changed, a side effect moved before `interrupt()`. Only **new** findings close the gate: existing debt is reported, not blocking.
+- **`lgpact diff --threads`** also reads your checkpointer (SQLite or Postgres, read-only) and counts the threads this change would lose right now: "6 running threads are waiting on node `review`, 4 of them for a human answer". It reports counts per node, never thread ids or conversation content.
 - **`lgpact migrate`** writes the additive fix: keep the old node name as an alias for paused threads, with a dated waiver to remove it once they are done. The third line of the output above is that fix.
-- **`lgpact check`** audits a whole project, `StateGraph` graphs and prebuilt agents (`create_agent`, `create_react_agent`, `create_deep_agent`): replay, human approvals that never trigger, personal data in checkpoints and traces, graph hygiene, vulnerable `langchain*`/`langgraph*` versions. 31 deterministic rules with stable codes (`LGA201`).
+- **`lgpact check`** audits a whole project, `StateGraph` graphs and prebuilt agents (`create_agent`, `create_react_agent`, `create_deep_agent`): replay, human approvals that never trigger, personal data in checkpoints and traces, graph hygiene, vulnerable `langchain*`/`langgraph*` versions. 32 deterministic rules with stable codes (`LGA201`).
 - **The agent contract** (`[contrat]` in `lgpact.toml`) declares which side effects the agent may produce, which need human approval or an idempotency key, which state keys hold personal data and for how long. `lgpact` checks the code against it, and six skills for coding agents write and maintain it, starting with [building a new agent](#build-an-agent).
 
 <p align="center"><img src="docs/img/contrat.en.svg" alt="The agent contract at the centre: create, adopt and change write it; evaluate, the CI gate and explain read it or enforce it" width="860"></p>
@@ -122,20 +123,29 @@ jobs:
 
 The Action compares the PR with its base branch, writes the Markdown report to the job summary and uploads SARIF. Inputs: `path`, `base`, `config`, `args`, `upload-sarif`, `fail-on-gate`. Output: `porte` (`ouverte` / `fermee`).
 
+**Against the threads you really have**, before a deployment, with a Postgres account limited to `SELECT`:
+
+```bash
+export CHECKPOINT_DB=postgresql://...
+uvx --from "lgpact[postgres] @ git+https://github.com/andrami-pro/lgpact" lgpact diff --base origin/main --threads env:CHECKPOINT_DB
+```
+
+It also finds threads that an earlier rename already left stuck. They are still in the database, and they run again if you put the old node back and the human answers again. Zero threads found does not open a gate that the code closed: the database may belong to another environment. Details: [docs/contrat.md](docs/contrat.md) (in French).
+
 ## How it works
 
-<p align="center"><img src="docs/img/fonctionnement.en.svg" alt="Repository and base revision, static AST reading, graph model and contract, 31 deterministic rules in 8 families, gate with exit 0 or 1, reports" width="860"></p>
+<p align="center"><img src="docs/img/fonctionnement.en.svg" alt="Repository and base revision, static AST reading, graph model and contract, 32 deterministic rules in 8 families, gate with exit 0 or 1, reports" width="860"></p>
 
 Nothing in your project is run. lgpact parses the Python files, rebuilds each `StateGraph` (nodes, edges, state keys, reducers, interrupts, checkpointer), reads the tools, human approval and checkpointer of prebuilt agents, reads the base revision with `git archive` for `diff`, applies the rules and returns an exit code CI can act on (0 gate open, 1 gate closed, 2 usage error, 3 stopped with no verdict). No model takes part in the gate: the same code gives the same result ([ADR 0001](docs/adr/0001-regles-deterministes-sans-modele.md)).
 
 Reports: `terminal`, `markdown` (a technical part, a part for the product owner and DPO, and a Mermaid diagram of each graph with the affected nodes highlighted), `json` (stable schema) and `sarif`.
 
 <details>
-<summary><b>The 31 rules</b></summary>
+<summary><b>The 32 rules</b></summary>
 
 | Family | Rules | Blocking by default |
 |---|---|---|
-| Compatibility (`diff`) | LGA101 node removed or renamed · LGA102 state key removed or renamed · LGA103 type narrowed or key became required · LGA104 reducer changed · LGA105 edge removed towards an interrupting node | 101, 103, 104 · 102 for a rename |
+| Compatibility (`diff`) | LGA101 node removed or renamed · LGA102 state key removed or renamed · LGA103 type narrowed or key became required · LGA104 reducer changed · LGA105 edge removed towards an interrupting node · LGA106 running threads on a node this version does not have (`--threads`) | 101, 103, 104 · 102 for a rename · 106 when this change removes the node |
 | Replay | LGA201 side effect before `interrupt()` (or in the same loop) · LGA202 interrupt without checkpointer · LGA203 side effect without idempotency key · LGA204 sensitive side effect without human approval upstream · LGA205 human approval set on a tool the agent does not have | 201, 202 · 205 when the name is a misspelled tool |
 | Personal data | LGA301 personal data persisted without purge · LGA302 persistent checkpointer without retention · LGA303 traces without masking · LGA304 raw results in logs · LGA305 personal data passed to `interrupt()` with tracing on | 301, 302 |
 | Graph hygiene | LGA401 cycle without guard · LGA402 unreachable node · LGA403 no path to END · LGA404 conditional edge without `path_map` · LGA405 cycle without `recursion_limit` | none |
@@ -242,6 +252,7 @@ lgpact is most useful for teams running `StateGraph` agents with `interrupt()` a
 - **It misses one double run.** When a tool acts, then calls a subagent that pauses for approval, the resume runs the tool from the start and its action happens twice. Put the action after the subagent call, or in a separate tool.
 - **Side effects are recognised by name** (HTTP, email, queries, payments, writes, in English, French and Spanish), or by the library they come from (HTTP clients, SQL databases, Stripe, Twilio, Slack, AWS, GitHub, Jira, Notion). Calls it does not know are missed; the contract lets you declare them.
 - **`check` on a project for the first time is noisy**: on 12 public LangGraph projects, version 0.2.4 reported between 0 and 113 findings, with a median of 16, nearly all warnings (dependency advisories not counted). In CI, use `diff`: only new findings close the gate.
+- **`--threads` depends on LangGraph's storage format.** It is checked against LangGraph 0.3 to 1.3. Threads written by 0.2, or encrypted in SQLite, are counted as not readable, and threads of prebuilt agents are counted but not compared.
 - Static analysis: graphs assembled from runtime data can be incomplete. No defect is guessed from what cannot be resolved: LGA003 reports it, and closes the gate when an agent file could not be read or when `diff` can no longer find the base's nodes. `--import` (opt-in, runs your code) can fill the gaps.
 
 ## Development

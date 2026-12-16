@@ -28,6 +28,7 @@ Fais un commit du contrat seul : `lgpact contract` doit alors signaler l'effet c
 - `lgpact migrate --base <base>` écrit les fragments à remettre et la dérogation datée. **Relis la proposition avant de l'appliquer** : bon fichier, fonction qui existe dans la version actuelle, pas de nœud déjà déclaré sous ce nom. Si elle est fausse, écris la migration à la main sur le même principe (ancien nom gardé comme nœud sur la fonction actuelle) et signale le défaut.
 - La dérogation est signée par l'équipe (`auteur`) et vise le fichier et le nœud, pas un nom seul.
 - Type resserré ou réducteur changé : pas de migration automatique. Explique le risque et propose d'attendre la fin des fils ou d'écrire une migration des checkpoints.
+- Si l'équipe peut donner un accès en lecture à la base du checkpointer, `lgpact diff --base <base> --threads env:NOM` compte les fils qui attendent chaque nœud. Demande l'accord avant de lire une base de production, et ne fais jamais écrire son adresse dans un fichier ou dans la conversation.
 - Si aucun fil ne peut être en pause (pas de checkpointer persistant, ou service pas encore en production), propose une dérogation justifiée plutôt qu'une migration inutile.
 
 ## 4. Mettre les évaluations à niveau

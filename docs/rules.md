@@ -14,6 +14,7 @@ Default severity: *blocking* closes the gate, *warning* leaves it open. Both can
 | [LGA103](#lga103) | compatibility | blocking | Key type narrowed or key made required *(diff only)* |
 | [LGA104](#lga104) | compatibility | blocking | Reducer added, removed or changed *(diff only)* |
 | [LGA105](#lga105) | compatibility | warning | Edge removed to a node that interrupts *(diff only)* |
+| [LGA106](#lga106) | compatibility | blocking | Running threads on a node this version does not have *(diff only)* |
 | [LGA201](#lga201) | replay | blocking | Side effect before interrupt() |
 | [LGA202](#lga202) | replay | blocking | Interrupt without a checkpointer |
 | [LGA203](#lga203) | replay | warning | Side effect without an idempotency key |
@@ -133,6 +134,18 @@ Removing an edge that led to a node containing an interrupt changes the route of
 **Fix**: Check that human approval is still on every path that needs it.
 
 **For the product owner and the DPO**: Some requests may no longer go through a human approval step.
+
+## LGA106
+
+**Running threads on a node this version does not have** · family compatibility · default severity: blocking · only in `lgpact diff`
+
+The checkpointer holds threads that are waiting on this node right now.
+
+This rule only applies when `lgpact diff --threads` is given the checkpointer database. LGA101 says a change can lose threads; this one counts them. With LangGraph 1.3.3, a thread resumed when its node no longer exists ends with no error and without running the step. It is not deleted: its checkpoint stays in the database, and it runs again if a node with that name comes back and the human answer is given again. One exception: for a node inside a subgraph, the calling graph carries on without it and the step is lost for good. So the rule also warns about threads waiting on a node missing from both versions: an earlier deployment already left them stuck. A waiver on LGA101 does not cover LGA106. Only counts per node are read, never the content of conversations (ADR 0005).
+
+**Fix**: Keep the old node until these threads are done (`lgpact migrate --base REF` writes the snippet), or wait until they are before deploying.
+
+**For the product owner and the DPO**: Requests in progress, counted in the database, will be stuck if this version is released.
 
 ## LGA201
 

@@ -203,7 +203,7 @@
       "id": "engine",
       "type": "backend",
       "label": "Rule engine",
-      "sublabel": "31 rules, no LLM",
+      "sublabel": "32 rules, no LLM",
       "tag": "same code, same result",
       "emphasis": true,
       "pos": [
@@ -280,7 +280,7 @@
   "boundaries": [
     {
       "kind": "security-group",
-      "label": "31 deterministic rules · 8 families",
+      "label": "32 deterministic rules · 8 families",
       "wraps": [
         "compat",
         "replay",

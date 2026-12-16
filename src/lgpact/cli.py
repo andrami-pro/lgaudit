@@ -169,6 +169,19 @@ def analyseur() -> argparse.ArgumentParser:
             "all, any blocking finding, including those already in the base",
         ),
     )
+    diff.add_argument(
+        *noms("--fils", "--threads"),
+        dest="fils",
+        metavar=t("BASE", "DATABASE"),
+        help=t(
+            "compter les fils en cours que ce changement perdrait, en lisant la base du checkpointer en "
+            "lecture seule : fichier SQLite, adresse postgresql://, ou env:NOM pour la prendre dans une "
+            "variable d'environnement",
+            "count the running threads this change would lose, by reading the checkpointer database "
+            "read-only: SQLite file, postgresql:// address, or env:NAME to take it from an environment "
+            "variable",
+        ),
+    )
     options_communes(diff)
     contract = sous.add_parser(
         "contract",
@@ -308,7 +321,7 @@ def commande_check(args) -> Resultat:
 def commande_diff(args) -> Resultat:
     from contextlib import ExitStack
 
-    from lgpact.comparaison import ErreurGit, comparer, marquer_origines, revision
+    from lgpact.comparaison import ErreurGit, apparier, comparer, marquer_origines, revision
     from lgpact.projet import lire_projet
 
     racine = Path(args.chemin)
@@ -316,6 +329,14 @@ def commande_diff(args) -> Resultat:
         raise introuvable(racine)
     config = charger_config(args, racine)
     limites: list[str] = []
+    releve = bilan_fils = None
+    if args.fils is not None:
+        from lgpact.fils import ErreurFils, confronter, lire_fils
+
+        try:
+            releve = lire_fils(args.fils)
+        except ErreurFils as erreur:
+            raise ErreurUsage(str(erreur)) from erreur
     try:
         with ExitStack() as pile:
             if args.head:
@@ -347,7 +368,11 @@ def commande_diff(args) -> Resultat:
                     audit_base += copy.deepcopy(dependances)  # mêmes dépendances : mêmes avis de sécurité
                 else:
                     audit_base += verifier(base, sans_reseau=args.sans_reseau)
-            constats = finaliser(comparer(base, tete) + audit_tete, config)
+            compatibilite = comparer(base, tete)
+            if releve is not None:
+                constats_fils, bilan_fils = confronter(releve, base, tete, apparier(base, tete)[0])
+                compatibilite += constats_fils
+            constats = finaliser(compatibilite + audit_tete, config)
             marquer_origines(constats, finaliser(audit_base, config_base), base, tete)
             tete.racine = str(racine.resolve())
     except ErreurGit as erreur:
@@ -374,6 +399,7 @@ def commande_diff(args) -> Resultat:
         fichier_defaut=fichier_defaut(tete),
         contrat=config.contrat is not None,
         porte="tous" if args.gate == "all" else "nouveaux",
+        fils=bilan_fils,
     )
 
 

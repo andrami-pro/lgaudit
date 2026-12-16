@@ -10,7 +10,7 @@ inputs:
     description: "Folder of the LangGraph project to audit."
     default: "."
   base:
-    description: "Git ref to compare against (enables the compatibility rules LGA101-LGA105). Defaults to the pull request base branch; empty on push."
+    description: "Git ref to compare against (enables the compatibility rules LGA101-LGA106). Defaults to the pull request base branch; empty on push."
     default: ""
   config:
     description: "Optional configuration file (defaults to lgpact.toml or [tool.lgpact] in pyproject.toml)."
@@ -48,7 +48,7 @@ runs:
 
     - name: Install lgpact
       shell: bash
-      run: python -m pip install --quiet "${{ github.action_path }}[deps]"
+      run: python -m pip install --quiet "${{ github.action_path }}[deps,postgres]"
 
     - name: Run lgpact
       id: lgpact
